@@ -48,6 +48,8 @@ import {
   getProjectRecentProgressInfo,
   getVisibleIssues,
   getVisibleProjects,
+  sortIssueLogsNewestFirst,
+  sortSubTasksNewestFirst,
 } from '../utils/helpers';
 import { StageBadge } from '../components/StatusBadges';
 
@@ -165,7 +167,7 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
   const [fieldStage, setFieldStage] = useState<ProjectStage | ''>('');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Collaborator isolated sub-tasks
+  // Collaborator isolated sub-tasks (newest first)
   const myCollabSubTasks = useMemo(() => {
     const list: { issueId: string; subTask: IssueSubTask }[] = [];
     issues.forEach((iss) => {
@@ -175,7 +177,9 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
         }
       });
     });
-    return list;
+    return list.sort((a, b) =>
+      a.subTask.createdAt > b.subTask.createdAt ? -1 : a.subTask.createdAt < b.subTask.createdAt ? 1 : 0
+    );
   }, [issues, profile.department]);
 
   const visibleIssues = useMemo(
@@ -670,13 +674,13 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
               </button>
             </div>
 
-            {/* Per-subtask targeted urge */}
+            {/* Per-subtask targeted urge (newest first) */}
             {(activeUrgeIssue.subTasks || []).length > 0 && (
               <div className="bg-white rounded-2xl p-4 border border-slate-200/80 space-y-2.5">
                 <div className="text-xs font-bold text-slate-900">
                   或定向催办已拆分的单条协办子任务
                 </div>
-                {(activeUrgeIssue.subTasks || []).map((st) => (
+                {sortSubTasksNewestFirst(activeUrgeIssue.subTasks).map((st) => (
                   <div
                     key={st.id}
                     className="rounded-xl bg-slate-50 border border-slate-200 p-3 flex items-center justify-between gap-2"
@@ -698,6 +702,47 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
                     )}
                   </div>
                 ))}
+              </div>
+            )}
+
+            {/* Urge & Routing Trail (newest first) */}
+            {activeUrgeIssue.logs.length > 0 && (
+              <div className="bg-white rounded-2xl p-4 border border-slate-200/80 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5 text-gov-600" />
+                    催办与流转留痕（{activeUrgeIssue.logs.length}）
+                  </span>
+                  <span className="text-[10px] text-slate-400">最新置顶</span>
+                </div>
+                <div className="space-y-2">
+                  {sortIssueLogsNewestFirst(activeUrgeIssue.logs).map((log, idx) => (
+                    <div
+                      key={log.id}
+                      className={`rounded-xl p-2.5 border text-[11px] ${
+                        idx === 0
+                          ? 'bg-blue-50/60 border-blue-200/80'
+                          : 'bg-slate-50 border-slate-100'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-slate-900 flex items-center gap-1 min-w-0">
+                          {idx === 0 && (
+                            <span className="px-1 py-0.5 rounded bg-gov-600 text-white text-[9px] shrink-0">
+                              最新
+                            </span>
+                          )}
+                          <span className="truncate">{log.action}</span>
+                        </span>
+                        <span className="text-[10px] text-slate-400 shrink-0">{log.time}</span>
+                      </div>
+                      <div className="text-[10px] text-slate-500 mt-0.5">
+                        {log.actor} · {log.roleLabel}
+                      </div>
+                      <p className="text-slate-600 mt-1 leading-relaxed">{log.content}</p>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
           </div>
@@ -1113,7 +1158,8 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
                 <div className="space-y-2.5">
                   {displayedAlerts.map((iss) => {
                     const dl = getIssueDeadlineInfo(iss);
-                    const subs = iss.subTasks || [];
+                    const subs = sortSubTasksNewestFirst(iss.subTasks);
+                    const latestLog = sortIssueLogsNewestFirst(iss.logs)[0];
                     return (
                       <div
                         key={iss.id}
@@ -1144,6 +1190,14 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
                         >
                           所属项目：{iss.projectName} ›
                         </button>
+
+                        {latestLog && (
+                          <div className="bg-slate-50 border border-slate-100 rounded-xl px-2.5 py-2 text-[11px] text-slate-600">
+                            <span className="font-semibold text-gov-700">最新留痕</span>
+                            <span className="text-slate-400 mx-1">· {latestLog.time.slice(5)}</span>
+                            <span className="text-slate-800 font-medium">{latestLog.action}</span>
+                          </div>
+                        )}
 
                         {subs.length > 0 && (
                           <div className="bg-indigo-50/60 border border-indigo-100 rounded-xl p-2.5 space-y-1">

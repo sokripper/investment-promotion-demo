@@ -1480,6 +1480,8 @@ export const DemoProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const confirmSubTask = (issueId: string, subTaskId: string) => {
+    const iss = issues.find((i) => i.id === issueId);
+    const st = iss?.subTasks?.find((t) => t.id === subTaskId);
     setIssues((prev) =>
       prev.map((i) =>
         i.id === issueId
@@ -1488,6 +1490,19 @@ export const DemoProvider: React.FC<{ children: React.ReactNode }> = ({ children
               subTasks: (i.subTasks || []).map((t) =>
                 t.id === subTaskId ? { ...t, status: '已确认' } : t
               ),
+              logs: st
+                ? [
+                    ...i.logs,
+                    {
+                      id: `il-${Date.now()}`,
+                      time: getNowTimestamp(),
+                      actor: profile.name,
+                      roleLabel: '统筹督办·核验确认',
+                      action: `确认子任务 [${st.code}] 已办结`,
+                      content: `已核验「${st.targetDept}」回执意见，该协办子任务闭环确认。`,
+                    },
+                  ]
+                : i.logs,
             }
           : i
       )

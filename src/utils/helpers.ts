@@ -1,5 +1,5 @@
 import { DEMO_TODAY } from '../data/mockData';
-import { IssueIndicator, ProjectIssue, ProjectRecord, UserRole } from '../types';
+import { IssueIndicator, IssueLog, IssueSubTask, ProjectIssue, ProjectRecord, UserRole } from '../types';
 
 export function daysBetween(fromDateStr: string, toDateStr: string): number {
   const d1 = new Date(fromDateStr + 'T00:00:00');
@@ -128,6 +128,36 @@ export function getProjectRecentProgressInfo(project: ProjectRecord): {
     latestEntry: latest,
     daysAgo: Math.max(0, diff),
   };
+}
+
+/**
+ * 催办与流转留痕按时间倒序（最新记录置顶；同一分钟内按后写入置顶）
+ */
+export function sortIssueLogsNewestFirst(logs: IssueLog[]): IssueLog[] {
+  return logs
+    .map((log, idx) => ({ log, idx }))
+    .sort((a, b) => {
+      if (a.log.time !== b.log.time) {
+        return a.log.time > b.log.time ? -1 : 1;
+      }
+      return b.idx - a.idx;
+    })
+    .map((item) => item.log);
+}
+
+/**
+ * 协办子任务按派发时间倒序（最新派发置顶）
+ */
+export function sortSubTasksNewestFirst(subTasks: IssueSubTask[] = []): IssueSubTask[] {
+  return subTasks
+    .map((st, idx) => ({ st, idx }))
+    .sort((a, b) => {
+      if (a.st.createdAt !== b.st.createdAt) {
+        return a.st.createdAt > b.st.createdAt ? -1 : 1;
+      }
+      return b.idx - a.idx;
+    })
+    .map((item) => item.st);
 }
 
 /**

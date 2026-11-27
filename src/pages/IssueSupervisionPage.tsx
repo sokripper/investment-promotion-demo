@@ -26,6 +26,8 @@ import {
   getIssueDeadlineInfo,
   getVisibleIssues,
   getVisibleProjects,
+  sortIssueLogsNewestFirst,
+  sortSubTasksNewestFirst,
 } from '../utils/helpers';
 import { DeadlineBadge, IssueWorkflowBadge } from '../components/StatusBadges';
 import {
@@ -122,7 +124,9 @@ export const IssueSupervisionPage: React.FC = () => {
         }
       });
     });
-    return list;
+    return list.sort((a, b) =>
+      a.subTask.createdAt > b.subTask.createdAt ? -1 : a.subTask.createdAt < b.subTask.createdAt ? 1 : 0
+    );
   }, [issues, profile.department]);
 
   useEffect(() => {
@@ -400,7 +404,8 @@ export const IssueSupervisionPage: React.FC = () => {
 
   if (activeIssueDetail) {
     const dl = getIssueDeadlineInfo(activeIssueDetail);
-    const subTasks = activeIssueDetail.subTasks || [];
+    const subTasks = sortSubTasksNewestFirst(activeIssueDetail.subTasks);
+    const orderedLogs = sortIssueLogsNewestFirst(activeIssueDetail.logs);
 
     return (
       <div className="space-y-4">
@@ -724,27 +729,58 @@ export const IssueSupervisionPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Right 5 Cols: Full Audit Log Trail */}
+          {/* Right 5 Cols: Full Audit Log Trail (Newest First) */}
           <div className="lg:col-span-5 bg-white rounded-xl border border-slate-200/90 p-5 space-y-3">
-            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-              <Clock className="w-4 h-4 text-gov-600" />
-              全流程督办与子任务流转留痕（{activeIssueDetail.logs.length}）
-            </h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                <Clock className="w-4 h-4 text-gov-600" />
+                全流程督办与子任务流转留痕（{orderedLogs.length}）
+              </h3>
+              <span className="text-[11px] text-slate-400">最新记录置顶</span>
+            </div>
             <div className="relative pl-5 space-y-3 before:content-[''] before:absolute before:left-1.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-slate-200">
-              {[...activeIssueDetail.logs].reverse().map((log) => (
+              {orderedLogs.map((log, idx) => (
                 <div
                   key={log.id}
-                  className="relative bg-slate-50/80 rounded-xl border border-slate-200/80 p-3 text-xs"
+                  className={`relative rounded-xl border p-3 text-xs ${
+                    idx === 0
+                      ? 'bg-blue-50/55 border-blue-200'
+                      : 'bg-slate-50/80 border-slate-200/80'
+                  }`}
                 >
-                  <span className="absolute -left-[20px] top-3.5 w-2.5 h-2.5 rounded-full bg-gov-600 ring-4 ring-white" />
+                  <span
+                    className={`absolute -left-[20px] top-3.5 w-2.5 h-2.5 rounded-full ring-4 ring-white ${
+                      idx === 0 ? 'bg-gov-600' : 'bg-slate-300'
+                    }`}
+                  />
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-slate-900">{log.action}</span>
-                    <span className="text-[11px] text-slate-400">{log.time}</span>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      {idx === 0 && (
+                        <span className="px-1.5 py-0.5 rounded bg-gov-600 text-white text-[10px] font-semibold shrink-0">
+                          最新
+                        </span>
+                      )}
+                      <span className="font-bold text-slate-900 truncate">{log.action}</span>
+                    </div>
+                    <span className="text-[11px] text-slate-400 shrink-0">{log.time}</span>
                   </div>
                   <div className="text-[11px] text-slate-500 mt-0.5">
                     {log.actor} · {log.roleLabel}
                   </div>
                   <p className="text-slate-600 mt-1.5 leading-relaxed">{log.content}</p>
+                  {log.attachments && log.attachments.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 mt-2">
+                      {log.attachments.map((att, i) => (
+                        <span
+                          key={i}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-slate-200 text-[11px] text-slate-600"
+                        >
+                          <Paperclip className="w-3 h-3 text-slate-400" />
+                          {att}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
