@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRightLeft,
@@ -99,6 +99,11 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
   const [progressFilter, setProgressFilter] = useState<ProgressFilter>('recent');
   const [alertFilter, setAlertFilter] = useState<'all' | 'overdue' | 'unassigned'>('all');
   const [detailProjectId, setDetailProjectId] = useState<string | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    scrollContainerRef.current?.scrollTo({ top: 0 });
+  }, [tab, detailProjectId]);
   const [previewPhoto, setPreviewPhoto] = useState<{
     name: string;
     caption: string;
@@ -382,7 +387,7 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
 
         {/* Role Quick Switcher Strip (clean, unobtrusive) */}
         {!detailProject && (
-          <div className="px-3 pb-2 flex items-center gap-1.5 overflow-x-auto">
+          <div className="px-3 pb-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
             {rolePills.map((rp) => {
               const active = role === rp.key;
               return (
@@ -407,7 +412,7 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
       </div>
 
       {/* Scrollable Main Content */}
-      <div className="flex-1 overflow-y-auto px-3.5 py-3 space-y-3">
+      <div ref={scrollContainerRef} className="flex-1 overflow-y-auto px-3.5 py-3 space-y-3">
         {/* ================= PROJECT DETAIL SHEET ================= */}
         {detailProject ? (
           <div className="space-y-3 pb-4">
@@ -761,7 +766,7 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
                 </div>
 
                 {/* Horizontal Filter Chips */}
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
                   {[
                     { key: 'recent' as const, label: `仅看本周有进展 (${recentProjects.length})` },
                     { key: 'all' as const, label: `全部项目 (${visibleProjects.length})` },
@@ -1373,7 +1378,7 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
               <button
                 key={item.key}
                 onClick={() => setTab(item.key)}
-                className={`relative flex flex-col items-center justify-center gap-0.5 py-1 rounded-xl transition-colors ${
+                className={`relative flex flex-col items-center justify-center gap-0.5 py-1 rounded-xl transition-colors focus:outline-none ${
                   active ? 'text-gov-600' : 'text-slate-400 hover:text-slate-600'
                 }`}
               >
@@ -1604,8 +1609,8 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
   // Standalone full-screen route (#/mobile)
   if (standalone) {
     return (
-      <div className="min-h-screen bg-slate-950 sm:bg-gradient-to-br sm:from-slate-900 sm:via-slate-800 sm:to-gov-900 flex items-center justify-center sm:p-6">
-        <div className="w-full h-screen sm:h-[812px] sm:w-[392px] sm:rounded-[40px] sm:border-[8px] sm:border-slate-900 sm:shadow-2xl overflow-hidden bg-white">
+      <div className="h-screen overflow-hidden bg-slate-950 sm:bg-gradient-to-br sm:from-slate-900 sm:via-slate-800 sm:to-gov-900 flex items-center justify-center sm:p-4">
+        <div className="w-full h-full sm:h-[min(780px,calc(100vh-32px))] sm:w-[392px] sm:rounded-[40px] sm:border-[8px] sm:border-slate-900 sm:shadow-2xl overflow-hidden bg-white">
           {phoneContent}
         </div>
         {onSwitchToDesktop && (
