@@ -84,7 +84,7 @@ export function getVisibleProjects(
   role: UserRole,
   department: string
 ): ProjectRecord[] {
-  if (role === 'admin') return projects;
+  if (role === 'admin' || role === 'leader') return projects;
   if (role === 'investment') {
     return projects.filter((p) => p.department === department);
   }
@@ -100,13 +100,34 @@ export function getVisibleIssues(
   role: UserRole,
   department: string
 ): ProjectIssue[] {
-  if (role === 'admin') return issues;
+  if (role === 'admin' || role === 'leader') return issues;
   if (role === 'investment') {
     return issues.filter(
       (i) => i.reporterDept === department || i.projectDepartment === department
     );
   }
   return issues.filter((i) => i.assignedDept === department);
+}
+
+/**
+ * 判断项目近期（近 7 天内）是否有新进展，用于领导/移动端高亮提示
+ */
+export function getProjectRecentProgressInfo(project: ProjectRecord): {
+  isRecent: boolean;
+  latestEntry?: ProjectRecord['timeline'][number];
+  daysAgo: number;
+} {
+  if (!project.timeline || project.timeline.length === 0) {
+    return { isRecent: false, daysAgo: 999 };
+  }
+  const sorted = [...project.timeline].sort((a, b) => (a.date > b.date ? -1 : 1));
+  const latest = sorted[0];
+  const diff = daysBetween(latest.date, DEMO_TODAY);
+  return {
+    isRecent: diff <= 7,
+    latestEntry: latest,
+    daysAgo: Math.max(0, diff),
+  };
 }
 
 /**

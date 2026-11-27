@@ -268,7 +268,7 @@ export const ProjectLibraryPage: React.FC<{ embedded?: boolean }> = ({ embedded 
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-2 border-t border-slate-100 text-xs">
           <div className="flex items-center gap-1">
             <span className="text-slate-400 mr-1">阶段</span>
-            {['全部', '在谈', '签约', '落地', '开工'].map((st) => (
+            {['全部', '在谈', '签约', '开工', '施工', '投产', '政策兑现'].map((st) => (
               <button
                 key={st}
                 onClick={() => setStageFilter(st)}
@@ -653,8 +653,10 @@ export const ProjectLibraryPage: React.FC<{ embedded?: boolean }> = ({ embedded 
                   >
                     <option value="在谈">在谈</option>
                     <option value="签约">签约</option>
-                    <option value="落地">落地</option>
                     <option value="开工">开工</option>
+                    <option value="施工">施工</option>
+                    <option value="投产">投产</option>
+                    <option value="政策兑现">政策兑现</option>
                   </select>
                 </div>
                 <div>

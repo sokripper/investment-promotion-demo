@@ -25,10 +25,12 @@ function dateToPercent(dateStr: string): number {
 }
 
 const STAGE_PROGRESS_RATIO: Record<ProjectStage, number> = {
-  在谈: 0.22,
-  签约: 0.45,
-  落地: 0.72,
-  开工: 0.92,
+  在谈: 0.16,
+  签约: 0.34,
+  开工: 0.52,
+  施工: 0.70,
+  投产: 0.88,
+  政策兑现: 1.0,
 };
 
 const TIMELINE_TICKS = [
@@ -59,12 +61,12 @@ export const ProjectProgressViews: React.FC<ProjectProgressViewsProps> = ({
   }, [projects, issues]);
 
   if (mode === 'swimlane') {
-    const stages: ProjectStage[] = ['在谈', '签约', '落地', '开工'];
+    const stages: ProjectStage[] = ['在谈', '签约', '开工', '施工', '投产', '政策兑现'];
     return (
       <div
         className={`grid grid-cols-1 ${
-          compact ? 'md:grid-cols-2 flex-1 min-h-0 overflow-y-auto pr-0.5' : 'md:grid-cols-2 xl:grid-cols-4'
-        } gap-3`}
+          compact ? 'md:grid-cols-3 flex-1 min-h-0 overflow-y-auto pr-0.5' : 'md:grid-cols-3 xl:grid-cols-6'
+        } gap-2.5`}
       >
         {stages.map((stage) => {
           const laneProjects = sortedProjects.filter((p) => p.stage === stage);

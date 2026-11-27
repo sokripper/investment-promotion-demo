@@ -496,7 +496,7 @@ ${overdueIssues.map((i) => `   • ${i.code}「${i.title}」— 责任单位：$
 
 一、项目招引与储备进展
 • 线索研判：信息推送平台在库高潜企业线索 ${leads.length} 条，已转化入库 ${leads.filter((l) => l.status === '已转在谈项目').length} 条，待跟进/跟进中 ${leads.filter((l) => l.status === '跟进中' || l.status === '已推送待跟进').length} 条。
-• 项目入库：全区已入库重点项目 ${approved.length} 个，计划总投资 ${totalInvest} 亿元；其中在谈/签约 ${approved.filter((p) => p.stage === '在谈' || p.stage === '签约').length} 个，落地/开工 ${approved.filter((p) => p.stage === '落地' || p.stage === '开工').length} 个；另有 ${pendingAudit.length} 个新项目待审核入库。
+• 项目入库：全区已入库重点项目 ${approved.length} 个，计划总投资 ${totalInvest} 亿元；其中在谈/签约 ${approved.filter((p) => p.stage === '在谈' || p.stage === '签约').length} 个，开工/施工/投产及兑现 ${approved.filter((p) => ['开工', '施工', '投产', '政策兑现'].includes(p.stage)).length} 个；另有 ${pendingAudit.length} 个新项目待审核入库。
 
 二、要素保障与问题督办情况
 • 问题协同总览：累计流转卡点问题 ${issues.length} 项，整体办结率 ${rate}%。

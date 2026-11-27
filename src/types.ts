@@ -1,4 +1,5 @@
-export type UserRole = 'admin' | 'investment' | 'collaborator';
+export type UserRole = 'leader' | 'admin' | 'investment' | 'collaborator';
+export type PlatformMode = 'project' | 'leads';
 
 export interface RoleProfile {
   role: UserRole;
@@ -112,7 +113,36 @@ export interface LeadEnterprise {
   followUps: LeadFollowUp[];
 }
 
-export type ProjectStage = '在谈' | '签约' | '落地' | '开工';
+export type ProjectStage = '在谈' | '签约' | '开工' | '施工' | '投产' | '政策兑现';
+export const ALL_PROJECT_STAGES: ProjectStage[] = ['在谈', '签约', '开工', '施工', '投产', '政策兑现'];
+export type IndustryCategory = '工业' | '服务业';
+export type SubjectUnitType = '街道' | '产业办' | '平台' | '驻点';
+
+export interface SitePhoto {
+  name: string;
+  caption: string;
+  date: string;
+  colorTag: string;
+  gps?: string;
+  imageUrl?: string;
+}
+
+export interface PolicyPayoutInfo {
+  applying: boolean;
+  amountWan: number; // 申报政策兑现资金（万元）
+  policyName: string;
+  status: '未申报' | '初审中' | '财务核验中' | '待拨付' | '已兑现';
+}
+
+export interface SubjectTargetRecord {
+  subjectType: SubjectUnitType;
+  unitName: string;
+  quarterTarget: number;
+  signedCount: number;
+  industrialCount: number;
+  serviceCount: number;
+  collaborativeCount: number;
+}
 export type ListStatus = '正常' | '滞后' | '办结';
 export type IssueIndicator = '正常推进' | '存在问题' | '问题超期';
 export type AuditStatus = '待审核' | '已入库' | '已驳回';
@@ -183,6 +213,11 @@ export interface ProjectRecord {
   region: string;
   department: string;
   owner: string;
+  subjectType?: SubjectUnitType;
+  industryCategory?: IndustryCategory;
+  isCollaborative?: boolean;
+  collaborativeUnits?: string[];
+  policyPayout?: PolicyPayoutInfo;
   // 选址信息
   location: {
     address: string;
@@ -196,7 +231,7 @@ export interface ProjectRecord {
   // 初始填报的落地问题与现场照片
   initialIssueNote?: string;
   initialCoordDept?: string;
-  sitePhotos: { name: string; caption: string; date: string; colorTag: string }[];
+  sitePhotos: SitePhoto[];
   // 时间轴
   timeline: TimelineEntry[];
 }

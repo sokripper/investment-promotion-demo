@@ -133,7 +133,7 @@ export const DashboardPage: React.FC = () => {
   const landedInvestment = useMemo(
     () =>
       approvedProjects
-        .filter((p) => p.stage === '落地' || p.stage === '开工')
+        .filter((p) => ['开工', '施工', '投产', '政策兑现'].includes(p.stage))
         .reduce((s, p) => s + p.investmentAmount, 0),
     [approvedProjects]
   );
@@ -265,8 +265,8 @@ export const DashboardPage: React.FC = () => {
           <div className="mt-2 pt-2 border-t border-slate-100 text-[11px] text-slate-500 flex justify-between">
             <span>在谈 {approvedProjects.filter((p) => p.stage === '在谈').length}</span>
             <span>签约 {approvedProjects.filter((p) => p.stage === '签约').length}</span>
-            <span>落地 {approvedProjects.filter((p) => p.stage === '落地').length}</span>
-            <span>开工 {approvedProjects.filter((p) => p.stage === '开工').length}</span>
+            <span>开工施工 {approvedProjects.filter((p) => p.stage === '开工' || p.stage === '施工').length}</span>
+            <span>投产兑现 {approvedProjects.filter((p) => p.stage === '投产' || p.stage === '政策兑现').length}</span>
           </div>
         </div>
 

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
   Bell,
@@ -12,6 +12,7 @@ import {
   RotateCcw,
   Shield,
   ShieldAlert,
+  Smartphone,
   Sparkles,
   UserCircle2,
   X,
@@ -28,6 +29,7 @@ import { ProjectReportPage } from './pages/ProjectReportPage';
 import { IssueSupervisionPage } from './pages/IssueSupervisionPage';
 import { DataAtlasExportPage } from './pages/DataAtlasExportPage';
 import { PermissionsPage } from './pages/PermissionsPage';
+import { MobileMiniProgram } from './pages/MobileMiniProgram';
 
 interface PrimaryNavItem {
   key: NavKey;
@@ -66,6 +68,18 @@ const AppShell: React.FC = () => {
   const [showNotifMenu, setShowNotifMenu] = useState(false);
   const [showAiPanel, setShowAiPanel] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
+  const [showMobilePreview, setShowMobilePreview] = useState(false);
+  const [isMobileRoute, setIsMobileRoute] = useState(() =>
+    typeof window !== 'undefined' && window.location.hash.startsWith('#/mobile')
+  );
+
+  useEffect(() => {
+    const onHashChange = () => {
+      setIsMobileRoute(window.location.hash.startsWith('#/mobile'));
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
 
   const enabledAgentCount = useMemo(
     () => ALL_AI_AGENTS.filter((a) => enabledAgents[a.key]).length,
@@ -131,7 +145,7 @@ const AppShell: React.FC = () => {
       label: '工作台',
       icon: LayoutDashboard,
       matchKeys: ['dashboard'],
-      allowedRoles: ['admin', 'investment', 'collaborator'],
+      allowedRoles: ['leader', 'admin', 'investment', 'collaborator'],
     },
     {
       key: 'leads',
@@ -147,7 +161,7 @@ const AppShell: React.FC = () => {
       icon: FolderKanban,
       matchKeys: ['project_management', 'project_report'],
       badge: projectActionCount,
-      allowedRoles: ['admin', 'investment', 'collaborator'],
+      allowedRoles: ['leader', 'admin', 'investment', 'collaborator'],
     },
     {
       key: 'issue_supervision',
@@ -156,14 +170,14 @@ const AppShell: React.FC = () => {
       matchKeys: ['issue_supervision'],
       badge: issueStats.count,
       hasOverdue: issueStats.hasOverdue,
-      allowedRoles: ['admin', 'investment', 'collaborator'],
+      allowedRoles: ['leader', 'admin', 'investment', 'collaborator'],
     },
     {
       key: 'data_atlas',
       label: '数据图谱',
       icon: BarChart3,
       matchKeys: ['data_atlas'],
-      allowedRoles: ['admin', 'investment', 'collaborator'],
+      allowedRoles: ['leader', 'admin', 'investment', 'collaborator'],
     },
   ];
 
@@ -223,7 +237,8 @@ const AppShell: React.FC = () => {
   };
 
   const roleTabs: { key: UserRole; short: string; sub: string }[] = [
-    { key: 'admin', short: '招商管理部门', sub: '管理员' },
+    { key: 'leader', short: '区领导', sub: '看进展' },
+    { key: 'admin', short: '投促中心', sub: '管理员' },
     { key: 'investment', short: '招商部门', sub: '填报人' },
     { key: 'collaborator', short: '协同单位', sub: '自规局' },
   ];
@@ -236,6 +251,30 @@ const AppShell: React.FC = () => {
       }
     });
   };
+
+  if (isMobileRoute) {
+    return (
+      <>
+        <MobileMiniProgram
+          standalone
+          onSwitchToDesktop={() => {
+            window.location.hash = '';
+          }}
+        />
+        <div className="fixed bottom-5 right-5 z-[70] space-y-2 pointer-events-none">
+          {toasts.map((t) => (
+            <div
+              key={t.id}
+              className="pointer-events-auto flex items-center gap-2 px-3.5 py-2.5 rounded-xl shadow-lg border border-slate-800 bg-slate-900 text-white text-xs font-medium"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <span>{t.text}</span>
+            </div>
+          ))}
+        </div>
+      </>
+    );
+  }
 
   return (
     <div className="min-h-screen flex bg-slate-50 text-slate-900">
@@ -396,6 +435,19 @@ const AppShell: React.FC = () => {
                 );
               })}
             </div>
+
+            {/* WeChat Mini-Program ("1 + 小1") Preview Button */}
+            <button
+              onClick={() => {
+                setShowMobilePreview(true);
+                setShowAiPanel(false);
+                setShowNotifMenu(false);
+              }}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 whitespace-nowrap transition-colors"
+            >
+              <Smartphone className="w-3.5 h-3.5" />
+              小程序端
+            </button>
 
             {/* AI Agent Feature Switcher Popover */}
             <div className="relative">
@@ -574,6 +626,11 @@ const AppShell: React.FC = () => {
         {/* Main View */}
         <main className="flex-1 p-5 max-w-[1400px] w-full mx-auto">{renderPage()}</main>
       </div>
+
+      {/* Mobile Mini-Program Modal Preview */}
+      {showMobilePreview && (
+        <MobileMiniProgram onClose={() => setShowMobilePreview(false)} />
+      )}
 
       {/* Presentation Guide Modal */}
       {showGuide && (

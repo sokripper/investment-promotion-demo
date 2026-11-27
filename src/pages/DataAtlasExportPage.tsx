@@ -88,7 +88,7 @@ export const DataAtlasExportPage: React.FC = () => {
 
   const summary = useMemo(() => {
     const talkingCount = scopedProjects.filter((p) => p.stage === '在谈' || p.stage === '签约').length;
-    const landedCount = scopedProjects.filter((p) => p.stage === '落地' || p.stage === '开工').length;
+    const landedCount = scopedProjects.filter((p) => ['开工', '施工', '投产', '政策兑现'].includes(p.stage)).length;
     const totalInvestment = scopedProjects.reduce((s, p) => s + p.investmentAmount, 0);
     const closedIssues = scopedIssues.filter((i) => i.status === '已闭环').length;
     const resolutionRate =
@@ -105,7 +105,7 @@ export const DataAtlasExportPage: React.FC = () => {
   }, [scopedProjects, scopedIssues]);
 
   const stageData = useMemo(() => {
-    return (['在谈', '签约', '落地', '开工'] as const).map((stage) => ({
+    return (['在谈', '签约', '开工', '施工', '投产', '政策兑现'] as const).map((stage) => ({
       name: stage,
       项目数: scopedProjects.filter((p) => p.stage === stage).length,
       投资额: Number(

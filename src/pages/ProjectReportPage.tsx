@@ -677,8 +677,10 @@ export const ProjectReportPage: React.FC = () => {
             >
               <option value="在谈">在谈</option>
               <option value="签约">签约</option>
-              <option value="落地">落地</option>
               <option value="开工">开工</option>
+              <option value="施工">施工</option>
+              <option value="投产">投产</option>
+              <option value="政策兑现">政策兑现</option>
             </select>
           </div>
 

@@ -13,12 +13,14 @@ import { DeadlineState } from '../utils/helpers';
 export const StageBadge: React.FC<{ stage: ProjectStage }> = ({ stage }) => {
   const styles: Record<ProjectStage, string> = {
     在谈: 'bg-slate-100 text-slate-700',
-    签约: 'bg-blue-50 text-gov-700',
-    落地: 'bg-blue-50/80 text-gov-800',
-    开工: 'bg-emerald-50 text-emerald-700',
+    签约: 'bg-sky-50 text-sky-700',
+    开工: 'bg-blue-50 text-gov-700',
+    施工: 'bg-indigo-50 text-indigo-700',
+    投产: 'bg-emerald-50 text-emerald-700',
+    政策兑现: 'bg-amber-50 text-amber-800 border border-amber-200/70',
   };
   return (
-    <span className={`inline-flex items-center px-2 py-0.5 text-xs font-medium rounded ${styles[stage]}`}>
+    <span className={`inline-flex items-center px-2 py-0.5 text-xs font-medium rounded whitespace-nowrap ${styles[stage]}`}>
       {stage}
     </span>
   );

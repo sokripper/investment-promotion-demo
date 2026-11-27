@@ -21,12 +21,13 @@ import {
   ProjectStage,
   ReturnOrigin,
   RoleProfile,
+  SitePhoto,
   TimelineEntry,
   UserRole,
 } from '../types';
 import { getNowTimestamp } from '../utils/helpers';
 
-const STORAGE_KEY = 'zhizhaotong_demo_state_v1';
+const STORAGE_KEY = 'zhizhaotong_demo_state_v2';
 const AI_PREFS_KEY = 'zhizhaotong_ai_agents_v3';
 
 export const ALL_AI_AGENTS: {
@@ -178,6 +179,7 @@ interface DemoContextValue {
     entry: Omit<TimelineEntry, 'id' | 'operator'>,
     newListStatus?: ProjectRecord['listStatus']
   ) => void;
+  addProjectSitePhoto: (projectId: string, photo: SitePhoto, newAddress?: string, newCoords?: { lng: number; lat: number }) => void;
   // 业务操作：问题协同与督办
   createIssue: (input: {
     projectId: string;
@@ -189,6 +191,7 @@ interface DemoContextValue {
     deadline?: string;
   }) => void;
   assignIssue: (issueId: string, assignedDept: string, deadline: string) => void;
+  transferIssue: (issueId: string, targetDept: string, reason: string, deadline?: string) => void;
   submitCollaboratorFeedback: (issueId: string, feedback: string, attachmentName?: string) => void;
   confirmIssueAction: (
     issueId: string,
@@ -480,14 +483,14 @@ export const DemoProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setFocusIntent(null);
 
     if (
-      nextRole === 'collaborator' &&
+      (nextRole === 'collaborator' || nextRole === 'leader') &&
       ['leads', 'enterprise_profile', 'project_report'].includes(activeNav)
     ) {
-      setActiveNav('issue_supervision');
+      setActiveNav(nextRole === 'collaborator' ? 'issue_supervision' : 'dashboard');
     } else if (activeNav === 'project_report' || activeNav === 'enterprise_profile') {
       setActiveNav('dashboard');
     }
-    if (nextRole === 'collaborator') {
+    if (nextRole === 'collaborator' || nextRole === 'leader') {
       setProjectMgmtTab('library');
     }
   };
@@ -1063,6 +1066,73 @@ export const DemoProvider: React.FC<{ children: React.ReactNode }> = ({ children
     showToast(`已催办 ${iss.assignedDept || '经办单位'}（第 ${nextCount} 次）`, 'warning');
   };
 
+  const transferIssue = (issueId: string, targetDept: string, reason: string, deadline?: string) => {
+    const iss = issues.find((i) => i.id === issueId);
+    if (!iss) return;
+    const prevDept = iss.assignedDept || '未分派';
+    const note = reason.trim() || `涉及跨职能部门职责，由「${prevDept}」流转至「${targetDept}」继续办理`;
+
+    setIssues((prev) =>
+      prev.map((i) =>
+        i.id === issueId
+          ? {
+              ...i,
+              assignedDept: targetDept,
+              assignedAt: getNowTimestamp(),
+              deadline: deadline || i.deadline || '2026-12-05',
+              status: '办理中',
+              logs: [
+                ...i.logs,
+                {
+                  id: `il-${Date.now()}`,
+                  time: getNowTimestamp(),
+                  actor: `${profile.name}（${profile.department}）`,
+                  roleLabel: role === 'collaborator' ? '协同单位·跨部门转办' : '统筹督办·跨部门流转',
+                  action: `跨部门流转：${prevDept} → ${targetDept}`,
+                  content: note,
+                },
+              ],
+            }
+          : i
+      )
+    );
+    pushNotification({
+      targetRole: 'collaborator',
+      targetDept,
+      title: `【跨部门流转督办】${iss.title}`,
+      content: `${profile.name}将此卡点由「${prevDept}」流转至贵单位办理：${note}`,
+      navTarget: 'issue_supervision',
+      relatedId: issueId,
+      level: 'warning',
+    });
+    showToast(`已流转至「${targetDept}」并同步提醒`);
+  };
+
+  const addProjectSitePhoto = (
+    projectId: string,
+    photo: SitePhoto,
+    newAddress?: string,
+    newCoords?: { lng: number; lat: number }
+  ) => {
+    setProjects((prev) =>
+      prev.map((p) =>
+        p.id === projectId
+          ? {
+              ...p,
+              location: {
+                ...p.location,
+                address: newAddress || p.location.address,
+                lng: newCoords?.lng ?? p.location.lng,
+                lat: newCoords?.lat ?? p.location.lat,
+              },
+              sitePhotos: [photo, ...p.sitePhotos],
+            }
+          : p
+      )
+    );
+    showToast('选址实景图与定位已同步至全区平台');
+  };
+
   const markNotificationRead = (id: string) => {
     setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
   };
@@ -1139,8 +1209,10 @@ export const DemoProvider: React.FC<{ children: React.ReactNode }> = ({ children
         approveProject,
         rejectProject,
         addProjectTimeline,
+        addProjectSitePhoto,
         createIssue,
         assignIssue,
+        transferIssue,
         submitCollaboratorFeedback,
         confirmIssueAction,
         urgeIssue,
