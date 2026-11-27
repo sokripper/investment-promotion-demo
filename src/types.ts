@@ -13,6 +13,7 @@ export interface RoleProfile {
 
 export type NavKey =
   | 'dashboard'
+  | 'internal_leads'
   | 'leads'
   | 'enterprise_profile'
   | 'project_management'
@@ -253,6 +254,55 @@ export interface IssueLog {
   attachments?: string[];
 }
 
+export type SubTaskStatus = '待办理' | '已回复' | '已确认';
+
+export interface IssueSubTask {
+  id: string;
+  code: string;
+  parentIssueId: string;
+  targetDept: string;
+  title: string;
+  requirement: string;
+  deadline: string;
+  status: SubTaskStatus;
+  urgeCount: number;
+  createdAt: string;
+  createdBy: string;
+  /** 脱敏项目代号（对协同单位隐藏真实企业、投资额与协议） */
+  maskedProjectRef: string;
+  /** 仅开放办理此子任务必需的技术/地块参数 */
+  technicalContext: string;
+  locationSummary: string;
+  replyContent?: string;
+  replyAttachment?: string;
+  repliedAt?: string;
+  repliedBy?: string;
+}
+
+export type InternalLeadStatus = '待投促分配' | '已同意实施' | '已转项目推进' | '暂缓';
+
+export interface InternalLeadItem {
+  id: string;
+  code: string;
+  companyName: string;
+  projectName: string;
+  industry: string;
+  industryCategory: IndustryCategory;
+  estimatedInvestment: number; // 亿元
+  plannedLandArea: number; // 亩
+  sourceSubjectType: SubjectUnitType;
+  sourceUnit: string;
+  submitter: string;
+  submittedAt: string;
+  summary: string;
+  isCollaborative?: boolean;
+  status: InternalLeadStatus;
+  assignedDepartment?: string;
+  assignedOwner?: string;
+  assignedAt?: string;
+  decisionNote?: string;
+}
+
 export interface ProjectIssue {
   id: string;
   code: string;
@@ -274,6 +324,8 @@ export interface ProjectIssue {
   urgeCount: number;
   lastUrgedAt?: string;
   escalationNote?: string;
+  // 独立拆分的协办子任务（单任务流转，不向协办单位开放项目全流程）
+  subTasks?: IssueSubTask[];
   // 全程流转记录
   logs: IssueLog[];
 }

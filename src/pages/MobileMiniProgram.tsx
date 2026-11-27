@@ -14,9 +14,11 @@ import {
   ExternalLink,
   Image as ImageIcon,
   Layers,
+  Lock,
   MapPin,
   MoreHorizontal,
   Send,
+  ShieldCheck,
   Smartphone,
   Sparkles,
   Target,
@@ -33,12 +35,14 @@ import {
 } from '../data/mockData';
 import {
   ALL_PROJECT_STAGES,
+  IssueSubTask,
   ProjectIssue,
   ProjectRecord,
   ProjectStage,
   UserRole,
 } from '../types';
 import {
+  daysBetween,
   getIssueDeadlineInfo,
   getProjectIssueIndicator,
   getProjectRecentProgressInfo,
@@ -49,6 +53,13 @@ import { StageBadge } from '../components/StatusBadges';
 
 type MobileTab = 'progress' | 'alerts' | 'field' | 'brief';
 type ProgressFilter = 'recent' | 'all' | 'payout' | 'alert';
+
+type MobileSubPage =
+  | { kind: 'project'; projectId: string }
+  | { kind: 'urge'; issueId: string }
+  | { kind: 'dispatch_subtask'; issueId: string }
+  | { kind: 'collab_subtask'; issueId: string; subTaskId: string }
+  | null;
 
 interface MobileMiniProgramProps {
   standalone?: boolean;
@@ -70,10 +81,22 @@ const QUICK_URGE_PRESETS = [
   '已超期较久，提请分管领导重点关注督办',
 ];
 
-const QUICK_TRANSFER_REASONS = [
-  '涉及市政配套与规划验收，需住建局接力办理',
-  '涉及环评排放指标核定，转生态环境分局协办',
-  '涉及双电源专线增容路由，转国网供电公司落实',
+const QUICK_SUBTASK_TEMPLATES = [
+  {
+    dept: '区住房和城乡建设局',
+    title: '核定施工临时通道与市政管网避让方案',
+    req: '请于限期内出具临时通道开口与管网迁改复核意见。',
+  },
+  {
+    dept: '区生态环境分局',
+    title: '预审项目特征污染物排放与纳管标准',
+    req: '请依据脱敏工艺参数提前出具环保预审指导意见。',
+  },
+  {
+    dept: '国网高新区供电公司',
+    title: '核定双电源变电站接驳间隔与供电方案',
+    req: '请核实变电站负荷容量与接入路由周期并回执。',
+  },
 ];
 
 export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
@@ -88,8 +111,9 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
     projects,
     issues,
     urgeIssue,
-    transferIssue,
-    submitCollaboratorFeedback,
+    dispatchSubTask,
+    urgeSubTask,
+    replySubTask,
     addProjectSitePhoto,
     addProjectTimeline,
     showToast,
@@ -98,12 +122,7 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
   const [tab, setTab] = useState<MobileTab>('progress');
   const [progressFilter, setProgressFilter] = useState<ProgressFilter>('recent');
   const [alertFilter, setAlertFilter] = useState<'all' | 'overdue' | 'unassigned'>('all');
-  const [detailProjectId, setDetailProjectId] = useState<string | null>(null);
-  const scrollContainerRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    scrollContainerRef.current?.scrollTo({ top: 0 });
-  }, [tab, detailProjectId]);
+  const [subPage, setSubPage] = useState<MobileSubPage>(null);
   const [previewPhoto, setPreviewPhoto] = useState<{
     name: string;
     caption: string;
@@ -113,18 +132,21 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
     colorTag: string;
   } | null>(null);
 
-  // Action bottom sheets (urge / transfer / feedback)
-  const [urgeTarget, setUrgeTarget] = useState<ProjectIssue | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    scrollContainerRef.current?.scrollTo({ top: 0 });
+  }, [tab, subPage, role]);
+
+  // Sub-page form states (all rendered as full-screen secondary sub-pages — ZERO bottom drawers!)
   const [urgeMsg, setUrgeMsg] = useState(QUICK_URGE_PRESETS[0]);
+  const [subDept, setSubDept] = useState(COLLABORATOR_DEPARTMENTS[1]);
+  const [subTitle, setSubTitle] = useState(QUICK_SUBTASK_TEMPLATES[0].title);
+  const [subReq, setSubReq] = useState(QUICK_SUBTASK_TEMPLATES[0].req);
+  const [subDeadline, setSubDeadline] = useState('2026-12-02');
+  const [collabReply, setCollabReply] = useState('');
 
-  const [transferTarget, setTransferTarget] = useState<ProjectIssue | null>(null);
-  const [transferDept, setTransferDept] = useState(COLLABORATOR_DEPARTMENTS[1]);
-  const [transferReason, setTransferReason] = useState(QUICK_TRANSFER_REASONS[0]);
-
-  const [feedbackTarget, setFeedbackTarget] = useState<ProjectIssue | null>(null);
-  const [feedbackText, setFeedbackText] = useState('');
-
-  // Field capture tab state
+  // Field capture state
   const visibleProjects = useMemo(
     () =>
       getVisibleProjects(projects, issues, role, profile.department).filter(
@@ -142,6 +164,19 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
   const [fieldProgressNote, setFieldProgressNote] = useState<string>('');
   const [fieldStage, setFieldStage] = useState<ProjectStage | ''>('');
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Collaborator isolated sub-tasks
+  const myCollabSubTasks = useMemo(() => {
+    const list: { issueId: string; subTask: IssueSubTask }[] = [];
+    issues.forEach((iss) => {
+      (iss.subTasks || []).forEach((st) => {
+        if (st.targetDept === profile.department) {
+          list.push({ issueId: iss.id, subTask: st });
+        }
+      });
+    });
+    return list;
+  }, [issues, profile.department]);
 
   const visibleIssues = useMemo(
     () => getVisibleIssues(issues, role, profile.department),
@@ -212,16 +247,6 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
       return sa - sb;
     });
   }, [alertFilter, activeIssues, overdueIssues]);
-
-  const detailProject: ProjectRecord | undefined = useMemo(
-    () => visibleProjects.find((p) => p.id === detailProjectId),
-    [visibleProjects, detailProjectId]
-  );
-
-  const detailIssues = useMemo(
-    () => (detailProject ? issues.filter((i) => i.projectId === detailProject.id) : []),
-    [detailProject, issues]
-  );
 
   const stageSummary = useMemo(() => {
     const maxCount = Math.max(
@@ -315,22 +340,45 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
     setFieldStage('');
     setTab('progress');
     setProgressFilter('recent');
-    setDetailProjectId(target.id);
+    setSubPage({ kind: 'project', projectId: target.id });
   };
 
   const rolePills: { key: UserRole; label: string }[] = [
     { key: 'leader', label: '区领导' },
     { key: 'admin', label: '投促统筹' },
     { key: 'investment', label: '招商外勤' },
-    { key: 'collaborator', label: '协同部门' },
+    { key: 'collaborator', label: '协同(单任务)' },
   ];
 
-  // Core phone viewport content (shared by both standalone #/mobile and desktop preview modal)
+  const subPageTitle = useMemo(() => {
+    if (!subPage) return role === 'collaborator' ? '我的协办子任务' : '智招通 · 招商助手';
+    if (subPage.kind === 'project') return '项目详情与实景';
+    if (subPage.kind === 'urge') return '发起督办催办';
+    if (subPage.kind === 'dispatch_subtask') return '拆分派发脱敏子任务';
+    return '协办子任务回执';
+  }, [subPage, role]);
+
+  const activeDetailProject: ProjectRecord | undefined =
+    subPage?.kind === 'project'
+      ? visibleProjects.find((p) => p.id === subPage.projectId)
+      : undefined;
+
+  const activeUrgeIssue: ProjectIssue | undefined =
+    subPage?.kind === 'urge' || subPage?.kind === 'dispatch_subtask'
+      ? issues.find((i) => i.id === subPage.issueId)
+      : undefined;
+
+  const activeCollabPair =
+    subPage?.kind === 'collab_subtask'
+      ? myCollabSubTasks.find(
+          (x) => x.issueId === subPage.issueId && x.subTask.id === subPage.subTaskId
+        )
+      : undefined;
+
   const phoneContent = (
     <div className="flex flex-col h-full bg-[#F5F7FA] text-slate-900 relative overflow-hidden select-none">
-      {/* Authentic WeChat Mini-Program Status & Navigation Bar */}
+      {/* Authentic WeChat Mini-Program Top Bar */}
       <div className="bg-white border-b border-slate-200/80 shrink-0 z-20">
-        {/* Status Bar (mocked nicely on desktop preview) */}
         <div className="px-4 pt-2 pb-1 flex items-center justify-between text-[11px] font-semibold text-slate-800">
           <span>09:41</span>
           <div className="flex items-center gap-1.5 text-[10px] text-slate-600">
@@ -341,13 +389,12 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
           </div>
         </div>
 
-        {/* WeChat Nav Row + Capsule */}
         <div className="px-3.5 py-2 flex items-center justify-between">
           <div className="flex items-center gap-1.5 min-w-0">
-            {detailProject ? (
+            {subPage ? (
               <button
-                onClick={() => setDetailProjectId(null)}
-                className="p-1 -ml-1 rounded-full hover:bg-slate-100 text-slate-700"
+                onClick={() => setSubPage(null)}
+                className="p-1 -ml-1 rounded-full hover:bg-slate-100 text-slate-700 flex items-center gap-0.5 text-xs font-semibold"
               >
                 <ChevronLeft className="w-5 h-5" />
               </button>
@@ -358,9 +405,9 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
             )}
             <div className="min-w-0">
               <div className="text-[14px] font-bold text-slate-900 truncate leading-tight">
-                {detailProject ? '项目详情与实景' : '智招通 · 招商助手'}
+                {subPageTitle}
               </div>
-              {!detailProject && (
+              {!subPage && (
                 <div className="text-[10px] text-slate-400 truncate">
                   微信小程序 · {ROLE_PROFILES[role].name}（{ROLE_PROFILES[role].badge}）
                 </div>
@@ -368,7 +415,6 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
             </div>
           </div>
 
-          {/* Authentic WeChat Mini-Program Capsule */}
           <div className="inline-flex items-center h-7 px-2 rounded-full border border-slate-200 bg-slate-50/90 divide-x divide-slate-200 shrink-0">
             <span className="pr-2 text-slate-700 flex items-center">
               <MoreHorizontal className="w-3.5 h-3.5" />
@@ -385,8 +431,7 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
           </div>
         </div>
 
-        {/* Role Quick Switcher Strip (clean, unobtrusive) */}
-        {!detailProject && (
+        {!subPage && (
           <div className="px-3 pb-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
             {rolePills.map((rp) => {
               const active = role === rp.key;
@@ -395,9 +440,9 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
                   key={rp.key}
                   onClick={() => {
                     setRole(rp.key);
-                    setDetailProjectId(null);
+                    setSubPage(null);
                   }}
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-medium whitespace-nowrap transition-all ${
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-medium whitespace-nowrap transition-all focus:outline-none ${
                     active
                       ? 'bg-gov-600 text-white shadow-2xs'
                       : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'
@@ -411,76 +456,65 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
         )}
       </div>
 
-      {/* Scrollable Main Content */}
+      {/* Main Scrollable Viewport */}
       <div ref={scrollContainerRef} className="flex-1 overflow-y-auto px-3.5 py-3 space-y-3">
-        {/* ================= PROJECT DETAIL SHEET ================= */}
-        {detailProject ? (
+        {/* ================= FULL-SCREEN SECONDARY SUB-PAGE 1: PROJECT DETAIL ================= */}
+        {subPage?.kind === 'project' && activeDetailProject && (
           <div className="space-y-3 pb-4">
-            {/* Hero Summary Card */}
             <div className="bg-white rounded-2xl p-4 border border-slate-200/80 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  <StageBadge stage={detailProject.stage} />
-                  {getProjectRecentProgressInfo(detailProject).isRecent && (
+                  <StageBadge stage={activeDetailProject.stage} />
+                  {getProjectRecentProgressInfo(activeDetailProject).isRecent && (
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50 text-gov-700 text-[10px] font-semibold">
                       <span className="w-1.5 h-1.5 rounded-full bg-gov-600 animate-pulse" />
                       本周新进展
                     </span>
                   )}
-                  {detailProject.industryCategory && (
-                    <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-medium">
-                      {detailProject.industryCategory}
-                    </span>
-                  )}
                 </div>
-                <span className="text-xs font-mono text-slate-400">{detailProject.code}</span>
+                <span className="text-xs font-mono text-slate-400">{activeDetailProject.code}</span>
               </div>
 
               <h2 className="text-[15px] font-bold text-slate-900 leading-snug">
-                {detailProject.projectName}
+                {activeDetailProject.projectName}
               </h2>
               <div className="text-xs text-slate-500">
-                {detailProject.companyName} · {detailProject.department}（{detailProject.owner}）
+                {activeDetailProject.companyName} · {activeDetailProject.department}
               </div>
 
               <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100 text-center">
                 <div className="bg-slate-50 rounded-xl py-2">
                   <div className="text-[10px] text-slate-400">计划总投资</div>
                   <div className="text-sm font-bold text-slate-900 mt-0.5">
-                    {detailProject.investmentAmount} 亿
+                    {activeDetailProject.investmentAmount} 亿
                   </div>
                 </div>
                 <div className="bg-slate-50 rounded-xl py-2">
                   <div className="text-[10px] text-slate-400">拟用地面积</div>
                   <div className="text-sm font-bold text-slate-900 mt-0.5">
-                    {detailProject.plannedLandArea} 亩
+                    {activeDetailProject.plannedLandArea} 亩
                   </div>
                 </div>
                 <div className="bg-slate-50 rounded-xl py-2">
                   <div className="text-[10px] text-slate-400">预计开工</div>
                   <div className="text-sm font-bold text-slate-900 mt-0.5">
-                    {detailProject.expectedStartDate.slice(2, 7)}
+                    {activeDetailProject.expectedStartDate.slice(2, 7)}
                   </div>
                 </div>
               </div>
 
-              {/* 6-Stage Compact Lifecycle Stepper */}
               <div className="pt-2 border-t border-slate-100">
-                <div className="text-[10px] font-semibold text-slate-400 mb-2">全周期推进阶段</div>
+                <div className="text-[10px] font-semibold text-slate-400 mb-2">全周期 6 阶段进度</div>
                 <div className="flex items-center justify-between gap-1">
                   {ALL_PROJECT_STAGES.map((st, idx) => {
-                    const currentIdx = ALL_PROJECT_STAGES.indexOf(detailProject.stage);
+                    const currentIdx = ALL_PROJECT_STAGES.indexOf(activeDetailProject.stage);
                     const done = idx < currentIdx;
                     const active = idx === currentIdx;
                     return (
                       <div key={st} className="flex-1 flex flex-col items-center">
                         <div
                           className={`w-full h-1.5 rounded-full ${
-                            active
-                              ? 'bg-gov-600'
-                              : done
-                              ? 'bg-emerald-500'
-                              : 'bg-slate-200'
+                            active ? 'bg-gov-600' : done ? 'bg-emerald-500' : 'bg-slate-200'
                           }`}
                         />
                         <span
@@ -501,8 +535,7 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
               </div>
             </div>
 
-            {/* Policy Payout Card if Applying */}
-            {detailProject.policyPayout?.applying && (
+            {activeDetailProject.policyPayout?.applying && (
               <div className="bg-amber-50/90 border border-amber-200/90 rounded-2xl p-3.5 space-y-1">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-amber-900 flex items-center gap-1.5">
@@ -510,47 +543,40 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
                     政策兑现申报中
                   </span>
                   <span className="px-2 py-0.5 rounded-full bg-amber-200/70 text-amber-900 text-[10px] font-semibold">
-                    {detailProject.policyPayout.status}
+                    {activeDetailProject.policyPayout.status}
                   </span>
                 </div>
-                <div className="text-xs text-amber-800">{detailProject.policyPayout.policyName}</div>
+                <div className="text-xs text-amber-800">{activeDetailProject.policyPayout.policyName}</div>
                 <div className="text-sm font-bold text-amber-900">
-                  拟兑现资金：{detailProject.policyPayout.amountWan.toLocaleString()} 万元
+                  拟兑现资金：{activeDetailProject.policyPayout.amountWan.toLocaleString()} 万元
                 </div>
               </div>
             )}
 
-            {/* Latest Progress Highlight */}
             <div className="bg-white rounded-2xl p-4 border border-slate-200/80 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                  <Clock className="w-3.5 h-3.5 text-gov-600" />
-                  推进动态（最近 {detailProject.timeline.length} 条）
-                </span>
+              <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5 text-gov-600" />
+                推进动态（{activeDetailProject.timeline.length} 条）
               </div>
-              <div className="space-y-2.5">
-                {[...detailProject.timeline].reverse().map((tl, idx) => (
+              <div className="space-y-2">
+                {[...activeDetailProject.timeline].reverse().map((tl, idx) => (
                   <div
                     key={tl.id}
                     className={`rounded-xl p-3 border ${
-                      idx === 0
-                        ? 'bg-blue-50/60 border-blue-200/80'
-                        : 'bg-slate-50 border-slate-100'
+                      idx === 0 ? 'bg-blue-50/60 border-blue-200/80' : 'bg-slate-50 border-slate-100'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-bold text-slate-900">{tl.title}</span>
                       <span className="text-[10px] text-slate-400 shrink-0">{tl.date}</span>
                     </div>
-                    <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">
-                      {tl.description}
-                    </p>
+                    <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">{tl.description}</p>
                   </div>
                 ))}
               </div>
             </div>
 
-            {/* Site Location + Real Surrounding Photos Gallery */}
+            {/* Site Location + Photos */}
             <div className="bg-white rounded-2xl p-4 border border-slate-200/80 space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
@@ -558,31 +584,22 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
                   选址定位与周边实景
                 </span>
                 <span className="text-[10px] font-mono text-slate-400">
-                  {detailProject.location.lng.toFixed(3)}°E, {detailProject.location.lat.toFixed(3)}°N
+                  {activeDetailProject.location.lng.toFixed(3)}°E, {activeDetailProject.location.lat.toFixed(3)}°N
                 </span>
               </div>
               <div className="text-xs text-slate-600 bg-slate-50 rounded-xl px-3 py-2">
-                {detailProject.location.address}
+                {activeDetailProject.location.address}
               </div>
-
-              {detailProject.sitePhotos.length === 0 ? (
-                <div className="text-center py-4 text-[11px] text-slate-400 bg-slate-50 rounded-xl">
-                  暂未上传现场实景图 · 可在「现场拍图」补充上传
-                </div>
-              ) : (
-                <div className="flex gap-2.5 overflow-x-auto pb-1">
-                  {detailProject.sitePhotos.map((ph, i) => (
+              {activeDetailProject.sitePhotos.length > 0 && (
+                <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
+                  {activeDetailProject.sitePhotos.map((ph, i) => (
                     <div
                       key={i}
                       onClick={() => setPreviewPhoto(ph)}
-                      className="w-44 shrink-0 rounded-xl overflow-hidden border border-slate-200 bg-white cursor-pointer active:scale-[0.98] transition-transform"
+                      className="w-44 shrink-0 rounded-xl overflow-hidden border border-slate-200 bg-white cursor-pointer"
                     >
                       {ph.imageUrl ? (
-                        <img
-                          src={ph.imageUrl}
-                          alt={ph.name}
-                          className="w-full h-24 object-cover"
-                        />
+                        <img src={ph.imageUrl} alt={ph.name} className="w-full h-24 object-cover" />
                       ) : (
                         <div
                           className={`w-full h-24 bg-gradient-to-br ${
@@ -590,124 +607,334 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
                           } p-2.5 flex flex-col justify-between text-white`}
                         >
                           <div className="flex items-center justify-between">
-                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-black/25 backdrop-blur-xs">
-                              现场实景
-                            </span>
+                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-black/25">现场实景</span>
                             <ImageIcon className="w-3.5 h-3.5 text-white/80" />
                           </div>
                           <div className="text-[10px] font-semibold line-clamp-1">{ph.name}</div>
                         </div>
                       )}
                       <div className="p-2">
-                        <div className="text-[11px] font-medium text-slate-800 line-clamp-1">
-                          {ph.caption}
-                        </div>
-                        <div className="text-[10px] text-slate-400 mt-0.5 flex items-center justify-between">
-                          <span>{ph.date}</span>
-                          <span className="text-gov-600">放大 ›</span>
-                        </div>
+                        <div className="text-[11px] font-medium text-slate-800 line-clamp-1">{ph.caption}</div>
+                        <div className="text-[10px] text-slate-400 mt-0.5">{ph.date}</div>
                       </div>
                     </div>
                   ))}
                 </div>
               )}
             </div>
+          </div>
+        )}
 
-            {/* Active Blockers on this Project */}
-            <div className="bg-white rounded-2xl p-4 border border-slate-200/80 space-y-2.5">
-              <div className="text-xs font-bold text-slate-900">
-                关联卡点与协同（{detailIssues.length}）
+        {/* ================= FULL-SCREEN SECONDARY SUB-PAGE 2: URGE ================= */}
+        {subPage?.kind === 'urge' && activeUrgeIssue && (
+          <div className="space-y-3 pb-4">
+            <div className="bg-white rounded-2xl p-4 border border-slate-200/80 space-y-1.5">
+              <span className="text-[10px] font-mono text-slate-400">{activeUrgeIssue.code}</span>
+              <div className="text-sm font-bold text-slate-900">{activeUrgeIssue.title}</div>
+              <div className="text-xs text-slate-500">
+                主责单位：{activeUrgeIssue.assignedDept || '待分派'} · 已催办 {activeUrgeIssue.urgeCount} 次
               </div>
-              {detailIssues.length === 0 ? (
-                <div className="text-xs text-emerald-700 bg-emerald-50 rounded-xl px-3 py-2.5 flex items-center gap-1.5">
-                  <CheckCircle2 className="w-4 h-4" />
-                  当前推进健康，无未闭环卡点
+            </div>
+
+            <div className="bg-white rounded-2xl p-4 border border-slate-200/80 space-y-2.5">
+              <div className="text-xs font-bold text-slate-900">点选快捷催办话术（免打字）</div>
+              <div className="space-y-2">
+                {QUICK_URGE_PRESETS.map((preset) => (
+                  <button
+                    key={preset}
+                    onClick={() => setUrgeMsg(preset)}
+                    className={`w-full text-left px-3 py-2.5 rounded-xl text-xs border transition-colors ${
+                      urgeMsg === preset
+                        ? 'bg-rose-50 border-rose-300 text-rose-800 font-semibold'
+                        : 'bg-slate-50 border-slate-200 text-slate-600'
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+              <textarea
+                rows={3}
+                value={urgeMsg}
+                onChange={(e) => setUrgeMsg(e.target.value)}
+                className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl"
+              />
+              <button
+                onClick={() => {
+                  urgeIssue(activeUrgeIssue.id, urgeMsg);
+                  setSubPage(null);
+                }}
+                className="w-full py-3 rounded-xl bg-rose-600 text-white text-xs font-bold"
+              >
+                发送催办提醒并记录留痕
+              </button>
+            </div>
+
+            {/* Per-subtask targeted urge */}
+            {(activeUrgeIssue.subTasks || []).length > 0 && (
+              <div className="bg-white rounded-2xl p-4 border border-slate-200/80 space-y-2.5">
+                <div className="text-xs font-bold text-slate-900">
+                  或定向催办已拆分的单条协办子任务
                 </div>
-              ) : (
-                <div className="space-y-2">
-                  {detailIssues.map((iss) => {
-                    const dl = getIssueDeadlineInfo(iss);
-                    return (
-                      <div
-                        key={iss.id}
-                        className={`rounded-xl p-3 border ${
-                          dl.state === 'overdue'
-                            ? 'bg-rose-50/60 border-rose-200'
-                            : 'bg-slate-50 border-slate-200/80'
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <span className="text-xs font-bold text-slate-900 leading-snug">
-                            {iss.title}
-                          </span>
-                          <span
-                            className={`text-[10px] px-1.5 py-0.5 rounded font-semibold shrink-0 ${
-                              dl.state === 'overdue'
-                                ? 'bg-rose-100 text-rose-700'
-                                : dl.state === 'closed'
-                                ? 'bg-emerald-100 text-emerald-700'
-                                : 'bg-amber-100 text-amber-800'
-                            }`}
-                          >
-                            {dl.label}
-                          </span>
-                        </div>
-                        <div className="text-[11px] text-slate-500 mt-1">
-                          责任单位：{iss.assignedDept || '待分派'} · 已催办 {iss.urgeCount} 次
-                        </div>
-                        {iss.status !== '已闭环' && (
-                          <div className="flex items-center gap-2 mt-2.5">
-                            {(role === 'leader' || role === 'admin') && (
-                              <>
-                                <button
-                                  onClick={() => {
-                                    setUrgeTarget(iss);
-                                    setUrgeMsg(QUICK_URGE_PRESETS[0]);
-                                  }}
-                                  className="flex-1 py-1.5 rounded-lg bg-rose-600 text-white text-[11px] font-semibold"
-                                >
-                                  一键催办
-                                </button>
-                                <button
-                                  onClick={() => {
-                                    setTransferTarget(iss);
-                                    setTransferDept(
-                                      COLLABORATOR_DEPARTMENTS.find((d) => d !== iss.assignedDept) ||
-                                        COLLABORATOR_DEPARTMENTS[1]
-                                    );
-                                  }}
-                                  className="flex-1 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 text-[11px] font-semibold"
-                                >
-                                  跨部门流转
-                                </button>
-                              </>
-                            )}
-                            {role === 'collaborator' && (
-                              <button
-                                onClick={() => {
-                                  setFeedbackTarget(iss);
-                                  setFeedbackText('');
-                                }}
-                                className="flex-1 py-1.5 rounded-lg bg-gov-600 text-white text-[11px] font-semibold"
-                              >
-                                在线回复办理意见
-                              </button>
-                            )}
-                          </div>
-                        )}
+                {(activeUrgeIssue.subTasks || []).map((st) => (
+                  <div
+                    key={st.id}
+                    className="rounded-xl bg-slate-50 border border-slate-200 p-3 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-bold text-indigo-800">{st.targetDept}</div>
+                      <div className="text-xs text-slate-800 truncate">{st.title}</div>
+                      <div className="text-[10px] text-slate-400">
+                        {st.status} · 限期 {st.deadline}
                       </div>
-                    );
-                  })}
-                </div>
-              )}
+                    </div>
+                    {st.status === '待办理' && (
+                      <button
+                        onClick={() => urgeSubTask(activeUrgeIssue.id, st.id, urgeMsg)}
+                        className="px-2.5 py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-bold shrink-0"
+                      >
+                        催办
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ================= FULL-SCREEN SECONDARY SUB-PAGE 3: DISPATCH SINGLE SUB-TASK ================= */}
+        {subPage?.kind === 'dispatch_subtask' && activeUrgeIssue && (
+          <div className="space-y-3 pb-4">
+            <div className="rounded-2xl bg-slate-900 text-slate-100 p-3.5 flex items-start gap-2.5 text-[11px]">
+              <Lock className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+              <div>
+                <div className="font-bold text-white">单子任务保密流转</div>
+                <p className="text-slate-300 mt-0.5 leading-relaxed">
+                  仅向接收职能局开放办理本子任务必需的脱敏地块与技术参数，<strong>不开放项目全流程、投资协议与政策资金</strong>。
+                </p>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-2xl p-4 border border-slate-200/80 space-y-3 text-xs">
+              <div className="text-[11px] font-bold text-slate-500">快捷场景模板（一键填入）</div>
+              <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                {QUICK_SUBTASK_TEMPLATES.map((tpl) => (
+                  <button
+                    key={tpl.dept}
+                    type="button"
+                    onClick={() => {
+                      setSubDept(tpl.dept);
+                      setSubTitle(tpl.title);
+                      setSubReq(tpl.req);
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 text-[11px] font-semibold whitespace-nowrap border border-indigo-200"
+                  >
+                    {tpl.dept.replace(/^区/, '')}
+                  </button>
+                ))}
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">接收职能单位</label>
+                <select
+                  value={subDept}
+                  onChange={(e) => setSubDept(e.target.value)}
+                  className="w-full px-3 py-2.5 border border-slate-200 rounded-xl bg-slate-50 font-medium"
+                >
+                  {COLLABORATOR_DEPARTMENTS.map((d) => (
+                    <option key={d} value={d}>{d}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">子任务标题 *</label>
+                <input
+                  type="text"
+                  value={subTitle}
+                  onChange={(e) => setSubTitle(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-xl"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">具体协办要求</label>
+                <textarea
+                  rows={3}
+                  value={subReq}
+                  onChange={(e) => setSubReq(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-xl resize-none"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">办结限期</label>
+                <input
+                  type="date"
+                  value={subDeadline}
+                  onChange={(e) => setSubDeadline(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-slate-50"
+                />
+              </div>
+
+              <button
+                onClick={() => {
+                  if (!subTitle.trim()) return;
+                  dispatchSubTask(activeUrgeIssue.id, {
+                    targetDept: subDept,
+                    title: subTitle,
+                    requirement: subReq,
+                    deadline: subDeadline,
+                  });
+                  setSubPage(null);
+                }}
+                className="w-full py-3 rounded-xl bg-indigo-600 text-white font-bold"
+              >
+                派发脱敏子任务至「{subDept}」
+              </button>
             </div>
           </div>
-        ) : (
+        )}
+
+        {/* ================= FULL-SCREEN SECONDARY SUB-PAGE 4: COLLABORATOR SUB-TASK RECEIPT ================= */}
+        {subPage?.kind === 'collab_subtask' && activeCollabPair && (
+          <div className="space-y-3 pb-4">
+            <div className="rounded-2xl bg-slate-900 text-slate-100 p-3.5 flex items-start gap-2 text-[11px]">
+              <Lock className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+              <span>
+                保密隔离视图：仅开放办理本子任务所需地块与技术参数，项目全流程及商业协议已屏蔽。
+              </span>
+            </div>
+
+            <div className="bg-white rounded-2xl p-4 border border-slate-200/80 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-mono text-[11px] text-slate-400">
+                  {activeCollabPair.subTask.code}
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 font-semibold text-[10px]">
+                  限期 {activeCollabPair.subTask.deadline}
+                </span>
+              </div>
+              <div className="text-sm font-bold text-slate-900">{activeCollabPair.subTask.title}</div>
+              <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-100 text-slate-700 leading-relaxed">
+                {activeCollabPair.subTask.requirement}
+              </div>
+              <div className="p-3 rounded-xl bg-slate-50 space-y-1 text-[11px]">
+                <div className="font-bold text-slate-800">
+                  脱敏代号：{activeCollabPair.subTask.maskedProjectRef}
+                </div>
+                <div className="text-slate-600">位置：{activeCollabPair.subTask.locationSummary}</div>
+                <div className="text-slate-600">
+                  技术参数：{activeCollabPair.subTask.technicalContext}
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-2xl p-4 border border-slate-200/80 space-y-2.5 text-xs">
+              <div className="font-bold text-slate-900">填写办理意见回执</div>
+              {activeCollabPair.subTask.replyContent && (
+                <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-[11px]">
+                  已提交：{activeCollabPair.subTask.replyContent}
+                </div>
+              )}
+              <textarea
+                rows={4}
+                value={collabReply}
+                onChange={(e) => setCollabReply(e.target.value)}
+                placeholder="输入核查结论、预计办结日期或需配合事项..."
+                className="w-full px-3 py-2 border border-slate-200 rounded-xl resize-none"
+              />
+              <button
+                onClick={() => {
+                  replySubTask(
+                    activeCollabPair.issueId,
+                    activeCollabPair.subTask.id,
+                    collabReply.trim() || '已现场复核红线，预计3个工作日内出具正式办结复函。',
+                    '手机端现场核查回执.jpg'
+                  );
+                  setCollabReply('');
+                  setSubPage(null);
+                }}
+                className="w-full py-3 rounded-xl bg-gov-600 text-white font-bold flex items-center justify-center gap-1.5"
+              >
+                <Send className="w-3.5 h-3.5" />
+                提交单任务回执
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* ================= MAIN LANDING FOR COLLABORATOR (ISOLATED SUB-TASK LIST ONLY!) ================= */}
+        {!subPage && role === 'collaborator' && (
+          <div className="space-y-3 pb-4">
+            <div className="rounded-2xl bg-slate-900 text-white p-3.5 space-y-1">
+              <div className="text-xs font-bold flex items-center gap-1.5 text-amber-300">
+                <ShieldCheck className="w-4 h-4" />
+                保密最小化授权 · {profile.department}
+              </div>
+              <div className="text-[11px] text-slate-300 leading-relaxed">
+                仅接收派发至本单位的单个协办子任务单，不开放全区项目库与全流程视角。
+              </div>
+            </div>
+
+            {myCollabSubTasks.length === 0 ? (
+              <div className="bg-white rounded-2xl p-8 text-center text-xs text-slate-400">
+                当前暂无派发给贵单位的协办子任务
+              </div>
+            ) : (
+              myCollabSubTasks.map(({ issueId, subTask }) => {
+                const diff = daysBetween(DEMO_TODAY, subTask.deadline);
+                const overdue = subTask.status === '待办理' && diff < 0;
+                return (
+                  <div
+                    key={subTask.id}
+                    onClick={() =>
+                      setSubPage({ kind: 'collab_subtask', issueId, subTaskId: subTask.id })
+                    }
+                    className={`bg-white rounded-2xl p-3.5 border cursor-pointer space-y-2 ${
+                      overdue
+                        ? 'border-rose-200 border-l-4 border-l-rose-500'
+                        : 'border-slate-200/80 border-l-4 border-l-gov-600'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between text-[10px]">
+                      <span className="font-mono text-slate-400">{subTask.code}</span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full font-bold ${
+                          subTask.status === '待办理'
+                            ? overdue
+                              ? 'bg-rose-100 text-rose-700'
+                              : 'bg-amber-50 text-amber-800'
+                            : 'bg-emerald-50 text-emerald-700'
+                        }`}
+                      >
+                        {subTask.status}
+                        {overdue ? ` · 超期${Math.abs(diff)}天` : ''}
+                      </span>
+                    </div>
+                    <div className="text-[13px] font-bold text-slate-900 leading-snug">
+                      {subTask.title}
+                    </div>
+                    <div className="text-[11px] text-slate-500 bg-slate-50 rounded-lg px-2.5 py-1.5">
+                      脱敏代号：{subTask.maskedProjectRef}
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] pt-1 border-t border-slate-100">
+                      <span className="text-slate-400">限期 {subTask.deadline}</span>
+                      <span className="text-gov-600 font-semibold">进入办理回执 ›</span>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
+
+        {/* ================= MAIN 4 TABS FOR LEADER / ADMIN / INVESTMENT ================= */}
+        {!subPage && role !== 'collaborator' && (
           <>
-            {/* ================= TAB 1: 本周进展速览 ================= */}
             {tab === 'progress' && (
               <div className="space-y-3 pb-3">
-                {/* Compact Executive Pulse Strip (3 High-Signal Numbers) */}
                 <div className="grid grid-cols-3 gap-2">
                   <button
                     onClick={() => setProgressFilter('recent')}
@@ -717,18 +944,12 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
                         : 'bg-white text-slate-900 border-slate-200/80'
                     }`}
                   >
-                    <div
-                      className={`text-[10px] ${
-                        progressFilter === 'recent' ? 'text-blue-100' : 'text-slate-400'
-                      }`}
-                    >
+                    <div className={`text-[10px] ${progressFilter === 'recent' ? 'text-blue-100' : 'text-slate-400'}`}>
                       本周有进展
                     </div>
                     <div className="text-lg font-bold leading-tight mt-0.5">
                       {recentProjects.length}
-                      <span className="text-[11px] font-normal opacity-80">
-                        /{visibleProjects.length}
-                      </span>
+                      <span className="text-[11px] font-normal opacity-80">/{visibleProjects.length}</span>
                     </div>
                   </button>
 
@@ -751,183 +972,121 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
                         : 'bg-amber-50/70 text-amber-900 border-amber-200/80'
                     }`}
                   >
-                    <div
-                      className={`text-[10px] ${
-                        progressFilter === 'payout' ? 'text-amber-50' : 'text-amber-700'
-                      }`}
-                    >
+                    <div className={`text-[10px] ${progressFilter === 'payout' ? 'text-amber-50' : 'text-amber-700'}`}>
                       政策兑现申报
                     </div>
                     <div className="text-sm font-bold leading-tight mt-1">
-                      {(totalPayoutWan / 100).toFixed(1)}
-                      <span className="text-[10px] font-normal ml-0.5">百万</span>
+                      {totalPayoutWan}
+                      <span className="text-[10px] font-normal ml-0.5">万</span>
                     </div>
                   </button>
                 </div>
 
-                {/* Horizontal Filter Chips */}
                 <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
                   {[
                     { key: 'recent' as const, label: `仅看本周有进展 (${recentProjects.length})` },
                     { key: 'all' as const, label: `全部项目 (${visibleProjects.length})` },
                     { key: 'alert' as const, label: `有卡点 (${alertProjects.length})` },
                     { key: 'payout' as const, label: `政策兑现 (${payoutProjects.length})` },
-                  ].map((f) => {
-                    const active = progressFilter === f.key;
-                    return (
-                      <button
-                        key={f.key}
-                        onClick={() => setProgressFilter(f.key)}
-                        className={`px-3 py-1.5 rounded-full text-[11px] font-semibold whitespace-nowrap transition-colors ${
-                          active
-                            ? 'bg-slate-900 text-white'
-                            : 'bg-white border border-slate-200 text-slate-600'
-                        }`}
-                      >
-                        {f.label}
-                      </button>
-                    );
-                  })}
+                  ].map((f) => (
+                    <button
+                      key={f.key}
+                      onClick={() => setProgressFilter(f.key)}
+                      className={`px-3 py-1.5 rounded-full text-[11px] font-semibold whitespace-nowrap ${
+                        progressFilter === f.key
+                          ? 'bg-slate-900 text-white'
+                          : 'bg-white border border-slate-200 text-slate-600'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
                 </div>
 
-                {/* Clean Readable Mobile Project Cards */}
                 <div className="space-y-2.5">
-                  {displayedProjects.length === 0 ? (
-                    <div className="bg-white rounded-2xl p-8 text-center text-xs text-slate-400 border border-slate-200/70">
-                      当前筛选条件下暂无项目
-                    </div>
-                  ) : (
-                    displayedProjects.map((p) => {
-                      const recent = getProjectRecentProgressInfo(p);
-                      const { indicator, activeCount } = getProjectIssueIndicator(p.id, issues);
-                      return (
-                        <div
-                          key={p.id}
-                          onClick={() => setDetailProjectId(p.id)}
-                          className={`bg-white rounded-2xl p-3.5 border active:scale-[0.99] transition-all cursor-pointer space-y-2 ${
-                            indicator === '问题超期'
-                              ? 'border-rose-200/90 shadow-2xs'
-                              : recent.isRecent
-                              ? 'border-blue-200/80 shadow-2xs'
-                              : 'border-slate-200/80'
-                          }`}
-                        >
-                          {/* Top Row */}
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <StageBadge stage={p.stage} />
-                              {recent.isRecent && (
-                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-50 text-gov-700 text-[10px] font-semibold">
-                                  <span className="w-1.5 h-1.5 rounded-full bg-gov-600" />
-                                  本周更新
-                                </span>
-                              )}
-                              {p.isCollaborative && (
-                                <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[10px] font-medium">
-                                  联合协同
-                                </span>
-                              )}
-                            </div>
-                            <span className="text-xs font-bold text-slate-800 shrink-0">
-                              {p.investmentAmount}亿
-                            </span>
-                          </div>
-
-                          {/* Title */}
-                          <div className="text-[14px] font-bold text-slate-900 leading-snug">
-                            {p.projectName}
-                          </div>
-
-                          {/* Latest Incremental Progress Highlight */}
-                          {recent.latestEntry && (
-                            <div
-                              className={`rounded-xl px-2.5 py-2 text-[11px] leading-relaxed ${
-                                recent.isRecent
-                                  ? 'bg-blue-50/75 text-slate-800 border border-blue-100'
-                                  : 'bg-slate-50 text-slate-500'
-                              }`}
-                            >
-                              <span className="font-semibold text-gov-700 mr-1">
-                                {recent.latestEntry.date.slice(5)}
+                  {displayedProjects.map((p) => {
+                    const recent = getProjectRecentProgressInfo(p);
+                    const { indicator, activeCount } = getProjectIssueIndicator(p.id, issues);
+                    return (
+                      <div
+                        key={p.id}
+                        onClick={() => setSubPage({ kind: 'project', projectId: p.id })}
+                        className={`bg-white rounded-2xl p-3.5 border cursor-pointer space-y-2 ${
+                          indicator === '问题超期'
+                            ? 'border-rose-200/90'
+                            : recent.isRecent
+                            ? 'border-blue-200/80'
+                            : 'border-slate-200/80'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <StageBadge stage={p.stage} />
+                            {recent.isRecent && (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-50 text-gov-700 text-[10px] font-semibold">
+                                <span className="w-1.5 h-1.5 rounded-full bg-gov-600" />
+                                本周更新
                               </span>
-                              {recent.latestEntry.title}
-                            </div>
-                          )}
-
-                          {/* Policy Payout Strip if applying */}
-                          {p.policyPayout?.applying && (
-                            <div className="flex items-center justify-between text-[11px] bg-amber-50/80 text-amber-900 px-2.5 py-1.5 rounded-lg">
-                              <span className="font-medium flex items-center gap-1">
-                                <Coins className="w-3 h-3 text-amber-600" />
-                                政策兑现申报：{p.policyPayout.amountWan}万
-                              </span>
-                              <span className="text-[10px] font-semibold">
-                                {p.policyPayout.status}
-                              </span>
-                            </div>
-                          )}
-
-                          {/* Bottom Metadata */}
-                          <div className="flex items-center justify-between pt-1.5 border-t border-slate-100 text-[11px]">
-                            <div className="flex items-center gap-2">
-                              {indicator === '问题超期' ? (
-                                <span className="text-rose-600 font-semibold flex items-center gap-1">
-                                  <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
-                                  超期卡点 ({activeCount})
-                                </span>
-                              ) : indicator === '存在问题' ? (
-                                <span className="text-amber-700 font-medium flex items-center gap-1">
-                                  <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-                                  协同中 ({activeCount})
-                                </span>
-                              ) : (
-                                <span className="text-emerald-700 flex items-center gap-1">
-                                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                                  推进健康
-                                </span>
-                              )}
-                              {p.sitePhotos.length > 0 && (
-                                <span className="text-slate-400 flex items-center gap-0.5">
-                                  <MapPin className="w-3 h-3" />
-                                  {p.sitePhotos.length}图
-                                </span>
-                              )}
-                            </div>
-                            <span className="text-gov-600 font-medium flex items-center">
-                              看实景与详情
-                              <ChevronRight className="w-3.5 h-3.5" />
-                            </span>
+                            )}
                           </div>
+                          <span className="text-xs font-bold text-slate-800">{p.investmentAmount}亿</span>
                         </div>
-                      );
-                    })
-                  )}
+                        <div className="text-[14px] font-bold text-slate-900 leading-snug">{p.projectName}</div>
+                        {recent.latestEntry && (
+                          <div
+                            className={`rounded-xl px-2.5 py-2 text-[11px] leading-relaxed ${
+                              recent.isRecent
+                                ? 'bg-blue-50/75 text-slate-800 border border-blue-100'
+                                : 'bg-slate-50 text-slate-500'
+                            }`}
+                          >
+                            <span className="font-semibold text-gov-700 mr-1">
+                              {recent.latestEntry.date.slice(5)}
+                            </span>
+                            {recent.latestEntry.title}
+                          </div>
+                        )}
+                        <div className="flex items-center justify-between pt-1.5 border-t border-slate-100 text-[11px]">
+                          <span
+                            className={
+                              indicator === '问题超期'
+                                ? 'text-rose-600 font-semibold'
+                                : indicator === '存在问题'
+                                ? 'text-amber-700 font-medium'
+                                : 'text-emerald-700'
+                            }
+                          >
+                            {indicator === '正常推进' ? '● 推进健康' : `● ${indicator} (${activeCount})`}
+                          </span>
+                          <span className="text-gov-600 font-medium flex items-center">
+                            进详情页 <ChevronRight className="w-3.5 h-3.5" />
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             )}
 
-            {/* ================= TAB 2: 预警与跨部门催办 ================= */}
             {tab === 'alerts' && (
               <div className="space-y-3 pb-3">
                 <div className="bg-gradient-to-r from-slate-900 to-gov-900 rounded-2xl p-3.5 text-white flex items-center justify-between">
                   <div>
                     <div className="text-xs font-bold flex items-center gap-1.5">
                       <BellRing className="w-3.5 h-3.5 text-rose-400" />
-                      今日预警与督办提醒
+                      预警催办与单子任务流转
                     </div>
                     <div className="text-[11px] text-slate-300 mt-0.5">
-                      外出随时一键催办，支持跨职能部门转派流转
+                      支持拆出单个脱敏子任务流转至其他职能局（不开放全流程）
                     </div>
                   </div>
                   <div className="text-right">
-                    <div className="text-xl font-bold text-rose-400 leading-none">
-                      {overdueIssues.length}
-                    </div>
+                    <div className="text-xl font-bold text-rose-400 leading-none">{overdueIssues.length}</div>
                     <div className="text-[10px] text-slate-300 mt-0.5">项已超期</div>
                   </div>
                 </div>
 
-                {/* Filter Pills */}
                 <div className="flex items-center gap-1.5">
                   {[
                     { key: 'all' as const, label: `全部在办 (${activeIssues.length})` },
@@ -951,146 +1110,96 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
                   ))}
                 </div>
 
-                {/* WeChat Notification-Style Issue Cards */}
                 <div className="space-y-2.5">
-                  {displayedAlerts.length === 0 ? (
-                    <div className="bg-white rounded-2xl p-8 text-center text-xs text-slate-400 border border-slate-200/80">
-                      <CheckCircle2 className="w-7 h-7 text-emerald-500 mx-auto mb-2" />
-                      当前无待处理预警事项
-                    </div>
-                  ) : (
-                    displayedAlerts.map((iss) => {
-                      const dl = getIssueDeadlineInfo(iss);
-                      const transferLogs = iss.logs.filter((l) => l.action.includes('跨部门流转'));
-                      return (
-                        <div
-                          key={iss.id}
-                          className={`bg-white rounded-2xl p-3.5 border space-y-2.5 ${
-                            dl.state === 'overdue'
-                              ? 'border-rose-200 border-l-4 border-l-rose-500'
-                              : 'border-slate-200/80 border-l-4 border-l-amber-400'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span
-                              className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                                dl.state === 'overdue'
-                                  ? 'bg-rose-100 text-rose-700'
-                                  : 'bg-amber-100 text-amber-800'
-                              }`}
-                            >
-                              {dl.label}
-                            </span>
-                            <span className="text-[10px] text-slate-400">
-                              {iss.category} · 催办 {iss.urgeCount} 次
-                            </span>
-                          </div>
-
-                          <div>
-                            <div className="text-[13px] font-bold text-slate-900 leading-snug">
-                              {iss.title}
-                            </div>
-                            <button
-                              onClick={() => setDetailProjectId(iss.projectId)}
-                              className="text-[11px] text-gov-600 mt-1 text-left hover:underline"
-                            >
-                              所属项目：{iss.projectName} ›
-                            </button>
-                          </div>
-
-                          <div className="bg-slate-50 rounded-xl px-3 py-2 text-[11px] space-y-1">
-                            <div className="flex items-center justify-between">
-                              <span className="text-slate-500">当前责任单位</span>
-                              <span className="font-semibold text-slate-900">
-                                {iss.assignedDept || '待投促中心分派'}
-                              </span>
-                            </div>
-                            {transferLogs.length > 0 && (
-                              <div className="text-[10px] text-indigo-700 pt-1 border-t border-slate-200/70">
-                                流转记录：{transferLogs[transferLogs.length - 1].action}
-                              </div>
-                            )}
-                          </div>
-
-                          {/* One-tap Action Row */}
-                          <div className="flex items-center gap-2 pt-0.5">
-                            {role === 'collaborator' ? (
-                              <>
-                                <button
-                                  onClick={() => {
-                                    setFeedbackTarget(iss);
-                                    setFeedbackText('');
-                                  }}
-                                  className="flex-1 py-2 rounded-xl bg-gov-600 text-white text-xs font-semibold flex items-center justify-center gap-1"
-                                >
-                                  <Send className="w-3.5 h-3.5" />
-                                  在线回复意见
-                                </button>
-                                <button
-                                  onClick={() => {
-                                    setTransferTarget(iss);
-                                    setTransferDept(
-                                      COLLABORATOR_DEPARTMENTS.find((d) => d !== iss.assignedDept) ||
-                                        COLLABORATOR_DEPARTMENTS[1]
-                                    );
-                                  }}
-                                  className="px-3 py-2 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs font-semibold flex items-center gap-1"
-                                >
-                                  <ArrowRightLeft className="w-3.5 h-3.5" />
-                                  转交他局
-                                </button>
-                              </>
-                            ) : (
-                              <>
-                                <button
-                                  onClick={() => {
-                                    setUrgeTarget(iss);
-                                    setUrgeMsg(QUICK_URGE_PRESETS[0]);
-                                  }}
-                                  className="flex-1 py-2 rounded-xl bg-rose-600 text-white text-xs font-semibold flex items-center justify-center gap-1"
-                                >
-                                  <BellRing className="w-3.5 h-3.5" />
-                                  一键催办
-                                </button>
-                                <button
-                                  onClick={() => {
-                                    setTransferTarget(iss);
-                                    setTransferDept(
-                                      COLLABORATOR_DEPARTMENTS.find((d) => d !== iss.assignedDept) ||
-                                        COLLABORATOR_DEPARTMENTS[1]
-                                    );
-                                  }}
-                                  className="flex-1 py-2 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs font-semibold flex items-center justify-center gap-1"
-                                >
-                                  <ArrowRightLeft className="w-3.5 h-3.5" />
-                                  跨部门流转
-                                </button>
-                              </>
-                            )}
-                          </div>
+                  {displayedAlerts.map((iss) => {
+                    const dl = getIssueDeadlineInfo(iss);
+                    const subs = iss.subTasks || [];
+                    return (
+                      <div
+                        key={iss.id}
+                        className={`bg-white rounded-2xl p-3.5 border space-y-2.5 ${
+                          dl.state === 'overdue'
+                            ? 'border-rose-200 border-l-4 border-l-rose-500'
+                            : 'border-slate-200/80 border-l-4 border-l-amber-400'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                              dl.state === 'overdue'
+                                ? 'bg-rose-100 text-rose-700'
+                                : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            {dl.label}
+                          </span>
+                          <span className="text-[10px] text-slate-400">
+                            主责：{iss.assignedDept || '待分派'}
+                          </span>
                         </div>
-                      );
-                    })
-                  )}
+                        <div className="text-[13px] font-bold text-slate-900 leading-snug">{iss.title}</div>
+                        <button
+                          onClick={() => setSubPage({ kind: 'project', projectId: iss.projectId })}
+                          className="text-[11px] text-gov-600 text-left"
+                        >
+                          所属项目：{iss.projectName} ›
+                        </button>
+
+                        {subs.length > 0 && (
+                          <div className="bg-indigo-50/60 border border-indigo-100 rounded-xl p-2.5 space-y-1">
+                            <div className="text-[10px] font-bold text-indigo-800 flex items-center gap-1">
+                              <Lock className="w-2.5 h-2.5" />
+                              已派脱敏协办子任务 ({subs.length})
+                            </div>
+                            {subs.map((st) => (
+                              <div key={st.id} className="text-[11px] text-slate-700 flex justify-between">
+                                <span className="truncate pr-2">
+                                  • {st.targetDept.replace(/^区/, '')}：{st.title}
+                                </span>
+                                <span className="font-semibold text-indigo-700 shrink-0">{st.status}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        <div className="flex items-center gap-2 pt-0.5">
+                          <button
+                            onClick={() => {
+                              setUrgeMsg(QUICK_URGE_PRESETS[0]);
+                              setSubPage({ kind: 'urge', issueId: iss.id });
+                            }}
+                            className="flex-1 py-2 rounded-xl bg-rose-600 text-white text-xs font-semibold flex items-center justify-center gap-1"
+                          >
+                            <BellRing className="w-3.5 h-3.5" />
+                            一键催办
+                          </button>
+                          <button
+                            onClick={() => setSubPage({ kind: 'dispatch_subtask', issueId: iss.id })}
+                            className="flex-1 py-2 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs font-semibold flex items-center justify-center gap-1"
+                          >
+                            <ArrowRightLeft className="w-3.5 h-3.5" />
+                            拆分子任务
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             )}
 
-            {/* ================= TAB 3: 外勤选址定位与拍图 ================= */}
             {tab === 'field' && (
               <form onSubmit={handleFieldSubmit} className="space-y-3 pb-4">
                 <div className="bg-blue-50/80 border border-blue-200/80 rounded-2xl p-3 text-[11px] text-gov-800 leading-relaxed">
-                  <strong>手机端专属轻采集：</strong>
-                  外勤踏勘地块时直接定位 + 拍周边实景图，或发一条最新进展，提交后自动点亮领导端「本周新进展」。复杂完整立项表请在 PC 端填报。
+                  <strong>外勤轻量采集：</strong>
+                  地块踏勘一键 GPS 定位 + 拍摄周边实景图，提交后实时点亮领导端「本周新进展」。
                 </div>
-
-                {/* Pick Project */}
                 <div className="bg-white rounded-2xl p-3.5 border border-slate-200/80 space-y-2">
-                  <label className="text-xs font-bold text-slate-900 block">1. 选择跟进项目</label>
+                  <label className="text-xs font-bold text-slate-900 block">1. 选择项目</label>
                   <select
                     value={fieldProjectId}
                     onChange={(e) => setFieldProjectId(e.target.value)}
-                    className="w-full px-3 py-2.5 text-xs border border-slate-200 rounded-xl bg-slate-50 text-slate-900 font-medium"
+                    className="w-full px-3 py-2.5 text-xs border border-slate-200 rounded-xl bg-slate-50 font-medium"
                   >
                     {visibleProjects.map((p) => (
                       <option key={p.id} value={p.id}>
@@ -1099,11 +1208,9 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
                     ))}
                   </select>
                 </div>
-
-                {/* GPS Location */}
                 <div className="bg-white rounded-2xl p-3.5 border border-slate-200/80 space-y-2.5">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-900">2. 现场选址 GPS 定位</span>
+                    <span className="text-xs font-bold text-slate-900">2. 现场 GPS 定位</span>
                     <button
                       type="button"
                       onClick={handleSimulateGps}
@@ -1114,86 +1221,56 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
                     </button>
                   </div>
                   {fieldGps ? (
-                    <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 text-[11px] text-emerald-900 space-y-0.5">
-                      <div className="font-semibold flex items-center gap-1">
-                        <MapPin className="w-3 h-3 text-emerald-600" />
-                        {fieldAddress}
-                      </div>
-                      <div className="font-mono text-[10px] text-emerald-700">坐标：{fieldGps}</div>
+                    <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 text-[11px] text-emerald-900">
+                      <div className="font-semibold">{fieldAddress}</div>
+                      <div className="font-mono text-[10px] text-emerald-700">{fieldGps}</div>
                     </div>
                   ) : (
-                    <div className="text-[11px] text-slate-400 bg-slate-50 rounded-xl px-3 py-2.5">
-                      点击右上角「一键定位」自动获取当前选址经纬度与地块位置
+                    <div className="text-[11px] text-slate-400 bg-slate-50 rounded-xl px-3 py-2">
+                      点击右上角自动锁定当前选址坐标
                     </div>
                   )}
                 </div>
-
-                {/* Camera / Site Photo */}
                 <div className="bg-white rounded-2xl p-3.5 border border-slate-200/80 space-y-2.5">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-900">3. 拍摄 / 上传地块周边实景</span>
-                    <button
-                      type="button"
-                      onClick={handleUseSamplePhoto}
-                      className="text-[11px] font-medium text-gov-600"
-                    >
+                    <span className="text-xs font-bold text-slate-900">3. 地块周边实景图</span>
+                    <button type="button" onClick={handleUseSamplePhoto} className="text-[11px] font-medium text-gov-600">
                       用示例实拍图
                     </button>
                   </div>
-
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/*"
-                    onChange={handleFileChange}
-                    className="hidden"
-                  />
-
+                  <input ref={fileInputRef} type="file" accept="image/*" onChange={handleFileChange} className="hidden" />
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="w-full py-5 rounded-xl border-2 border-dashed border-slate-200 bg-slate-50 hover:border-gov-400 flex flex-col items-center justify-center gap-1.5 text-slate-500"
+                    className="w-full py-4 rounded-xl border-2 border-dashed border-slate-200 bg-slate-50 flex flex-col items-center gap-1 text-slate-500"
                   >
-                    <Camera className="w-6 h-6 text-gov-600" />
+                    <Camera className="w-5 h-5 text-gov-600" />
                     <span className="text-xs font-semibold text-slate-700">
-                      {fieldPhotoName ? `已选：${fieldPhotoName}` : '调用相机拍摄 / 从相册选择'}
-                    </span>
-                    <span className="text-[10px] text-slate-400">
-                      支持上传地块现状、周边道路、水电气接口实景
+                      {fieldPhotoName || '拍摄或从相册选择现场照片'}
                     </span>
                   </button>
-
                   {fieldPhotoUrl && (
-                    <img
-                      src={fieldPhotoUrl}
-                      alt="现场实景预览"
-                      className="w-full h-36 object-cover rounded-xl border border-slate-200"
-                    />
+                    <img src={fieldPhotoUrl} alt="预览" className="w-full h-32 object-cover rounded-xl" />
                   )}
-
                   <input
                     type="text"
                     value={fieldCaption}
                     onChange={(e) => setFieldCaption(e.target.value)}
-                    placeholder="照片备注（如：地块南侧主干道及周边配套现状）"
+                    placeholder="实景备注（周边道路、管网现状等）"
                     className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl"
                   />
                 </div>
-
-                {/* Optional 1-line progress update */}
                 <div className="bg-white rounded-2xl p-3.5 border border-slate-200/80 space-y-2">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-900">4. 同步一条最新进展（选填）</span>
+                    <span className="text-xs font-bold text-slate-900">4. 顺便发一条进展（选填）</span>
                     <select
                       value={fieldStage}
                       onChange={(e) => setFieldStage(e.target.value as ProjectStage | '')}
                       className="text-[11px] px-2 py-1 rounded-lg border border-slate-200 bg-slate-50"
                     >
-                      <option value="">保持原阶段</option>
+                      <option value="">保持阶段</option>
                       {ALL_PROJECT_STAGES.map((st) => (
-                        <option key={st} value={st}>
-                          推进至：{st}
-                        </option>
+                        <option key={st} value={st}>{st}</option>
                       ))}
                     </select>
                   </div>
@@ -1201,50 +1278,35 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
                     rows={2}
                     value={fieldProgressNote}
                     onChange={(e) => setFieldProgressNote(e.target.value)}
-                    placeholder="一句话说明最新进展（提交后自动点亮「本周新进展」）"
+                    placeholder="一句话说明最新节点..."
                     className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl resize-none"
                   />
                 </div>
-
-                <button
-                  type="submit"
-                  className="w-full py-3 rounded-2xl bg-gov-600 text-white text-xs font-bold shadow-sm hover:bg-gov-700"
-                >
-                  提交并实时同步至全区平台
+                <button type="submit" className="w-full py-3 rounded-2xl bg-gov-600 text-white text-xs font-bold">
+                  提交并同步至全区平台
                 </button>
               </form>
             )}
 
-            {/* ================= TAB 4: 全区简报（手机竖屏极简数据） ================= */}
             {tab === 'brief' && (
               <div className="space-y-3 pb-4">
-                {/* Policy Payout Executive Card */}
                 <div className="bg-gradient-to-br from-amber-500 to-orange-600 rounded-2xl p-4 text-white space-y-2.5">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold flex items-center gap-1.5">
                       <Coins className="w-4 h-4" />
                       全区政策兑现申报总览
                     </span>
-                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/20">
-                      实时汇总
-                    </span>
+                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/20">实时汇总</span>
                   </div>
-                  <div className="flex items-baseline gap-4">
-                    <div>
-                      <div className="text-2xl font-bold leading-none">
-                        {totalPayoutWan.toLocaleString()}
-                        <span className="text-xs font-normal ml-1">万元</span>
-                      </div>
-                      <div className="text-[10px] text-amber-100 mt-1">
-                        当前 {payoutProjects.length} 个项目正在申报政策兑现
-                      </div>
-                    </div>
+                  <div className="text-2xl font-bold leading-none">
+                    {totalPayoutWan.toLocaleString()}
+                    <span className="text-xs font-normal ml-1">万元（{payoutProjects.length} 项在申报）</span>
                   </div>
                   <div className="space-y-1.5 pt-2 border-t border-white/20">
                     {payoutProjects.map((p) => (
                       <div
                         key={p.id}
-                        onClick={() => setDetailProjectId(p.id)}
+                        onClick={() => setSubPage({ kind: 'project', projectId: p.id })}
                         className="flex items-center justify-between text-[11px] bg-black/15 rounded-lg px-2.5 py-1.5 cursor-pointer"
                       >
                         <span className="truncate pr-2">{p.projectName}</span>
@@ -1256,13 +1318,10 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
                   </div>
                 </div>
 
-                {/* 6-Stage Full Lifecycle Breakdown */}
                 <div className="bg-white rounded-2xl p-4 border border-slate-200/80 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                      <Layers className="w-3.5 h-3.5 text-gov-600" />
-                      全周期 6 阶段分布（共 {visibleProjects.length} 项）
-                    </span>
+                  <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                    <Layers className="w-3.5 h-3.5 text-gov-600" />
+                    全周期 6 阶段分布（共 {visibleProjects.length} 项）
                   </div>
                   <div className="space-y-2">
                     {stageSummary.map((item) => (
@@ -1270,74 +1329,42 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
                         <div className="flex items-center justify-between text-[11px]">
                           <span className="font-semibold text-slate-700">{item.stage}</span>
                           <span className="text-slate-500">
-                            <strong className="text-slate-900">{item.count}</strong> 个 ·{' '}
-                            {item.invest} 亿元
+                            <strong className="text-slate-900">{item.count}</strong> 个 · {item.invest} 亿
                           </span>
                         </div>
                         <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
-                          <div
-                            style={{ width: `${item.widthPct}%` }}
-                            className={`h-full rounded-full ${
-                              item.stage === '政策兑现'
-                                ? 'bg-amber-500'
-                                : item.stage === '投产'
-                                ? 'bg-emerald-500'
-                                : item.stage === '施工' || item.stage === '开工'
-                                ? 'bg-gov-600'
-                                : 'bg-sky-500'
-                            }`}
-                          />
+                          <div style={{ width: `${item.widthPct}%` }} className="h-full bg-gov-600 rounded-full" />
                         </div>
                       </div>
                     ))}
                   </div>
                 </div>
 
-                {/* Subject Targets Leaderboard (产业办 / 街道 / 平台 / 驻点) */}
                 <div className="bg-white rounded-2xl p-4 border border-slate-200/80 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                      <Target className="w-3.5 h-3.5 text-gov-600" />
-                      各招商主体一季度签约进度
-                    </span>
-                    <span className="text-[10px] text-slate-400">工业 / 服务业 / 协同</span>
+                  <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                    <Target className="w-3.5 h-3.5 text-gov-600" />
+                    各招商主体一季度签约进度
                   </div>
-
                   <div className="space-y-2.5">
                     {SUBJECT_TARGETS.map((st) => {
                       const pct = Math.min(100, Math.round((st.signedCount / st.quarterTarget) * 100));
                       return (
-                        <div
-                          key={st.subjectType}
-                          className="rounded-xl bg-slate-50 p-2.5 border border-slate-100 space-y-1.5"
-                        >
+                        <div key={st.subjectType} className="rounded-xl bg-slate-50 p-2.5 border border-slate-100 space-y-1.5">
                           <div className="flex items-center justify-between text-xs">
-                            <span className="font-bold text-slate-900">
-                              {st.subjectType}
-                              <span className="text-[10px] font-normal text-slate-400 ml-1.5">
-                                {st.unitName}
-                              </span>
-                            </span>
-                            <span className="font-bold text-gov-700 shrink-0">
+                            <span className="font-bold text-slate-900">{st.subjectType}</span>
+                            <span className="font-bold text-gov-700">
                               {st.signedCount}/{st.quarterTarget} ({pct}%)
                             </span>
                           </div>
                           <div className="h-1.5 bg-slate-200/80 rounded-full overflow-hidden">
-                            <div
-                              style={{ width: `${pct}%` }}
-                              className="h-full bg-gov-600 rounded-full"
-                            />
+                            <div style={{ width: `${pct}%` }} className="h-full bg-gov-600 rounded-full" />
                           </div>
                           <div className="flex items-center gap-2 text-[10px] text-slate-500">
-                            <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200">
-                              工业 {st.industrialCount}
-                            </span>
-                            <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200">
-                              服务业 {st.serviceCount}
-                            </span>
-                            <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 font-medium flex items-center gap-0.5">
+                            <span>工业 {st.industrialCount}</span>
+                            <span>服务业 {st.serviceCount}</span>
+                            <span className="text-indigo-700 font-medium flex items-center gap-0.5">
                               <Users className="w-2.5 h-2.5" />
-                              联合协同 {st.collaborativeCount}
+                              协同 {st.collaborativeCount}
                             </span>
                           </div>
                         </div>
@@ -1345,20 +1372,14 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
                     })}
                   </div>
                 </div>
-
-                {/* "1 + 小1" Device Positioning Tip */}
-                <div className="rounded-2xl bg-slate-100/90 border border-slate-200 p-3 text-[11px] text-slate-500 leading-relaxed">
-                  💡 <strong>端侧分工提示（1 + 小1）：</strong>
-                  手机小程序聚焦「随时看进展、盯红牌预警、一键催办流转、外勤拍图定位」；完整项目上报、全盘甘特图与开会一键导出正式表格，请在 PC / 平板网页端操作。
-                </div>
               </div>
             )}
           </>
         )}
       </div>
 
-      {/* Authentic Mobile Bottom Tab Bar */}
-      {!detailProject && (
+      {/* Bottom Tab Bar (hidden on secondary sub-pages & for collaborator single-task mode) */}
+      {!subPage && role !== 'collaborator' && (
         <div className="bg-white border-t border-slate-200/90 px-2 pt-1.5 pb-2.5 grid grid-cols-4 shrink-0 z-20">
           {[
             { key: 'progress' as const, label: '进展', icon: TrendingUp, badge: recentProjects.length },
@@ -1394,166 +1415,14 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
                     </span>
                   )}
                 </div>
-                <span className={`text-[10px] ${active ? 'font-bold' : 'font-medium'}`}>
-                  {item.label}
-                </span>
+                <span className={`text-[10px] ${active ? 'font-bold' : 'font-medium'}`}>{item.label}</span>
               </button>
             );
           })}
         </div>
       )}
 
-      {/* ================= MOBILE BOTTOM SHEET: 一键催办 ================= */}
-      {urgeTarget && (
-        <div className="absolute inset-0 z-40 bg-slate-900/50 flex items-end">
-          <div className="bg-white w-full rounded-t-3xl p-4 space-y-3 shadow-2xl">
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                <BellRing className="w-4 h-4 text-rose-600" />
-                微信一键催办
-              </span>
-              <button onClick={() => setUrgeTarget(null)} className="p-1 text-slate-400">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="text-xs text-slate-600 bg-slate-50 rounded-xl p-2.5">
-              <div className="font-semibold text-slate-900">{urgeTarget.title}</div>
-              <div className="text-[11px] text-slate-500 mt-0.5">
-                接收单位：{urgeTarget.assignedDept || '待分派'}
-              </div>
-            </div>
-            <div className="space-y-1.5">
-              <div className="text-[11px] font-semibold text-slate-500">点选快捷催办语（免打字）：</div>
-              {QUICK_URGE_PRESETS.map((preset) => (
-                <button
-                  key={preset}
-                  onClick={() => setUrgeMsg(preset)}
-                  className={`w-full text-left px-3 py-2 rounded-xl text-xs border transition-colors ${
-                    urgeMsg === preset
-                      ? 'bg-rose-50 border-rose-300 text-rose-800 font-semibold'
-                      : 'bg-white border-slate-200 text-slate-600'
-                  }`}
-                >
-                  {preset}
-                </button>
-              ))}
-            </div>
-            <button
-              onClick={() => {
-                urgeIssue(urgeTarget.id, urgeMsg);
-                setUrgeTarget(null);
-              }}
-              className="w-full py-2.5 rounded-xl bg-rose-600 text-white text-xs font-bold"
-            >
-              发送催办并记录留痕
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* ================= MOBILE BOTTOM SHEET: 跨部门流转 ================= */}
-      {transferTarget && (
-        <div className="absolute inset-0 z-40 bg-slate-900/50 flex items-end">
-          <div className="bg-white w-full rounded-t-3xl p-4 space-y-3 shadow-2xl">
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                <ArrowRightLeft className="w-4 h-4 text-indigo-600" />
-                跨职能部门流转
-              </span>
-              <button onClick={() => setTransferTarget(null)} className="p-1 text-slate-400">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="text-xs bg-indigo-50/70 border border-indigo-200/80 rounded-xl p-2.5">
-              <div className="font-semibold text-slate-900">{transferTarget.title}</div>
-              <div className="text-[11px] text-indigo-700 mt-1">
-                当前责任单位：{transferTarget.assignedDept || '未分派'} → 流转至下方目标部门
-              </div>
-            </div>
-            <div>
-              <label className="text-[11px] font-semibold text-slate-600 block mb-1">
-                选择流转接收职能部门
-              </label>
-              <select
-                value={transferDept}
-                onChange={(e) => setTransferDept(e.target.value)}
-                className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl bg-slate-50 font-medium"
-              >
-                {COLLABORATOR_DEPARTMENTS.map((d) => (
-                  <option key={d} value={d}>
-                    {d}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="space-y-1.5">
-              <div className="text-[11px] font-semibold text-slate-500">流转原因说明：</div>
-              <div className="flex flex-wrap gap-1.5">
-                {QUICK_TRANSFER_REASONS.map((r) => (
-                  <button
-                    key={r}
-                    type="button"
-                    onClick={() => setTransferReason(r)}
-                    className={`text-left px-2.5 py-1.5 rounded-lg text-[11px] border ${
-                      transferReason === r
-                        ? 'bg-indigo-50 border-indigo-300 text-indigo-800 font-semibold'
-                        : 'bg-white border-slate-200 text-slate-600'
-                    }`}
-                  >
-                    {r}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <button
-              onClick={() => {
-                transferIssue(transferTarget.id, transferDept, transferReason);
-                setTransferTarget(null);
-              }}
-              className="w-full py-2.5 rounded-xl bg-indigo-600 text-white text-xs font-bold"
-            >
-              确认流转至「{transferDept}」
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* ================= MOBILE BOTTOM SHEET: 协同在线回复 ================= */}
-      {feedbackTarget && (
-        <div className="absolute inset-0 z-40 bg-slate-900/50 flex items-end">
-          <div className="bg-white w-full rounded-t-3xl p-4 space-y-3 shadow-2xl">
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-bold text-slate-900">协同部门在线回复</span>
-              <button onClick={() => setFeedbackTarget(null)} className="p-1 text-slate-400">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="text-xs font-semibold text-slate-800">{feedbackTarget.title}</div>
-            <textarea
-              rows={3}
-              value={feedbackText}
-              onChange={(e) => setFeedbackText(e.target.value)}
-              placeholder="输入当前办理进展与预计办结节点..."
-              className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl resize-none"
-            />
-            <button
-              onClick={() => {
-                submitCollaboratorFeedback(
-                  feedbackTarget.id,
-                  feedbackText.trim() || '已完成现场核查，正按绿色通道加快审批，预计本周内出具批复。',
-                  '手机端现场佐证照片.jpg'
-                );
-                setFeedbackTarget(null);
-              }}
-              className="w-full py-2.5 rounded-xl bg-gov-600 text-white text-xs font-bold"
-            >
-              提交回复并通知项目提交人
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* ================= FULL PHOTO LIGHTBOX ================= */}
+      {/* Photo Lightbox */}
       {previewPhoto && (
         <div
           onClick={() => setPreviewPhoto(null)}
@@ -1564,41 +1433,27 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
             className="w-full bg-slate-900 rounded-2xl overflow-hidden border border-white/15"
           >
             {previewPhoto.imageUrl ? (
-              <img
-                src={previewPhoto.imageUrl}
-                alt={previewPhoto.name}
-                className="w-full max-h-72 object-cover"
-              />
+              <img src={previewPhoto.imageUrl} alt={previewPhoto.name} className="w-full max-h-72 object-cover" />
             ) : (
               <div
                 className={`w-full h-56 bg-gradient-to-br ${
                   PHOTO_GRADIENT[previewPhoto.colorTag] || PHOTO_GRADIENT.blue
                 } p-5 flex flex-col justify-between`}
               >
-                <span className="text-xs px-2 py-0.5 rounded bg-black/30 self-start">
-                  选址现场实景照片
-                </span>
+                <span className="text-xs px-2 py-0.5 rounded bg-black/30 self-start">选址现场实景照片</span>
                 <div>
                   <div className="text-base font-bold">{previewPhoto.name}</div>
                   {previewPhoto.gps && (
-                    <div className="text-xs text-white/80 font-mono mt-1">
-                      GPS：{previewPhoto.gps}
-                    </div>
+                    <div className="text-xs text-white/80 font-mono mt-1">GPS：{previewPhoto.gps}</div>
                   )}
                 </div>
               </div>
             )}
-            <div className="p-3.5 space-y-1">
-              <div className="text-xs font-semibold">{previewPhoto.caption}</div>
-              <div className="text-[11px] text-slate-400 flex items-center justify-between">
-                <span>拍摄日期：{previewPhoto.date}</span>
-                <button
-                  onClick={() => setPreviewPhoto(null)}
-                  className="text-blue-300 font-semibold"
-                >
-                  关闭
-                </button>
-              </div>
+            <div className="p-3.5 text-xs flex items-center justify-between">
+              <span>{previewPhoto.caption}</span>
+              <button onClick={() => setPreviewPhoto(null)} className="text-blue-300 font-semibold ml-2">
+                关闭
+              </button>
             </div>
           </div>
         </div>
@@ -1606,7 +1461,6 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
     </div>
   );
 
-  // Standalone full-screen route (#/mobile)
   if (standalone) {
     return (
       <div className="h-screen overflow-hidden bg-slate-950 sm:bg-gradient-to-br sm:from-slate-900 sm:via-slate-800 sm:to-gov-900 flex items-center justify-center sm:p-4">
@@ -1626,83 +1480,58 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
     );
   }
 
-  // Modal Preview inside PC Desktop Web App (Phone Frame + Side "1+小1" Architecture Explainer)
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4">
       <div className="flex items-center gap-6 max-w-4xl w-full justify-center">
-        {/* Realistic iPhone / WeChat Mini-Program Frame */}
-        <div className="w-[388px] h-[760px] max-h-[90vh] rounded-[42px] border-[9px] border-slate-900 shadow-2xl overflow-hidden bg-white shrink-0 ring-1 ring-white/20">
+        <div className="w-[388px] h-[min(760px,90vh)] rounded-[42px] border-[9px] border-slate-900 shadow-2xl overflow-hidden bg-white shrink-0 ring-1 ring-white/20">
           {phoneContent}
         </div>
 
-        {/* Right Side Explainer Card (hidden on narrow screens) */}
         <div className="hidden lg:flex flex-col w-80 bg-white rounded-2xl shadow-2xl border border-slate-200 p-5 space-y-4">
           <div className="flex items-start justify-between gap-2">
             <div>
               <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold">
                 <Smartphone className="w-3 h-3" />
-                微信小程序 · 「1 + 小1」模式
+                微信小程序 · 全二级页面版
               </div>
-              <h3 className="text-base font-bold text-slate-900 mt-1.5">
-                按设备便利性重构移动端
-              </h3>
+              <h3 className="text-base font-bold text-slate-900 mt-1.5">按设备便利性重构移动端</h3>
             </div>
             {onClose && (
-              <button
-                onClick={onClose}
-                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-              >
+              <button onClick={onClose} className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100">
                 <X className="w-4 h-4" />
               </button>
             )}
           </div>
-
-          <p className="text-xs text-slate-500 leading-relaxed">
-            绝不把 PC 大表硬塞进手机屏幕，而是只迁移<strong>手机端最好读、最顺手</strong>的 4 类高频动作，微信下拉即用，彻底解决旧 App 安卓/苹果不兼容问题：
-          </p>
-
           <div className="space-y-2.5 text-xs">
             <div className="p-2.5 rounded-xl bg-blue-50/70 border border-blue-100">
-              <div className="font-bold text-slate-900">1. 进展速览（默认只看本周更新）</div>
+              <div className="font-bold text-slate-900">1. 全二级子页面（告别抽屉）</div>
               <p className="text-[11px] text-slate-600 mt-0.5">
-                百个项目自动标亮本周增量进展，点开直看选址实景图与 6 阶段进度。
+                项目详情、催办、拆分子任务与协办回执均为全屏二级页，阅读清爽无遮挡。
               </p>
             </div>
-            <div className="p-2.5 rounded-xl bg-rose-50/70 border border-rose-100">
-              <div className="font-bold text-slate-900">2. 预警催办 & 跨部门流转</div>
+            <div className="p-2.5 rounded-xl bg-indigo-50/70 border border-indigo-100">
+              <div className="font-bold text-slate-900">2. 单子任务保密流转</div>
               <p className="text-[11px] text-slate-600 mt-0.5">
-                微信消息卡片式提醒，外出途中一键点选话术催办或跨职能局转派。
+                切至「协同(单任务)」体验：仅能看到派发给本局的脱敏任务单，彻底屏蔽项目全流程。
               </p>
             </div>
             <div className="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-100">
-              <div className="font-bold text-slate-900">3. 外勤 GPS 定位 + 现场拍图</div>
+              <div className="font-bold text-slate-900">3. 外勤 GPS 拍图 + 政策简报</div>
               <p className="text-[11px] text-slate-600 mt-0.5">
-                发挥手机天然优势，地块踏勘随手定位拍实景，实时同步至 PC 平台。
-              </p>
-            </div>
-            <div className="p-2.5 rounded-xl bg-amber-50/70 border border-amber-100">
-              <div className="font-bold text-slate-900">4. 全区简报（政策兑现 + 考核）</div>
-              <p className="text-[11px] text-slate-600 mt-0.5">
-                一眼看清全区政策兑现申报资金、6 阶段分布与各主体一季度进度。
+                地块踏勘实时同步 PC 端，领导随时查看本周增量进展与政策兑现资金总额。
               </p>
             </div>
           </div>
-
-          <div className="pt-2 border-t border-slate-100 space-y-2">
-            <button
-              onClick={() => {
-                window.location.hash = '#/mobile';
-                if (onClose) onClose();
-              }}
-              className="w-full py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 flex items-center justify-center gap-1.5"
-            >
-              <ExternalLink className="w-3.5 h-3.5" />
-              进入独立手机端全屏链接 (#/mobile)
-            </button>
-            <div className="text-[10px] text-slate-400 text-center">
-              手机端所有催办、流转、拍图操作与 PC 端实时互通
-            </div>
-          </div>
+          <button
+            onClick={() => {
+              window.location.hash = '#/mobile';
+              if (onClose) onClose();
+            }}
+            className="w-full py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 flex items-center justify-center gap-1.5"
+          >
+            <ExternalLink className="w-3.5 h-3.5" />
+            进入独立手机端全屏链接 (#/mobile)
+          </button>
         </div>
       </div>
     </div>

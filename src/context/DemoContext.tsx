@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import {
   DEMO_TODAY,
+  INITIAL_INTERNAL_LEADS,
   INITIAL_ISSUES,
   INITIAL_LEADS,
   INITIAL_NOTIFICATIONS,
@@ -10,11 +11,14 @@ import {
 import {
   AiAgentKey,
   FocusIntent,
+  InternalLeadItem,
+  IssueSubTask,
   LeadEnterprise,
   LeadFollowUp,
   LeadsTab,
   NavKey,
   NotificationItem,
+  PlatformMode,
   ProjectIssue,
   ProjectMgmtTab,
   ProjectRecord,
@@ -27,7 +31,7 @@ import {
 } from '../types';
 import { getNowTimestamp } from '../utils/helpers';
 
-const STORAGE_KEY = 'zhizhaotong_demo_state_v2';
+const STORAGE_KEY = 'zhizhaotong_demo_state_v3';
 const AI_PREFS_KEY = 'zhizhaotong_ai_agents_v3';
 
 export const ALL_AI_AGENTS: {
@@ -116,6 +120,8 @@ interface DemoContextValue {
   role: UserRole;
   profile: RoleProfile;
   setRole: (role: UserRole) => void;
+  platformMode: PlatformMode;
+  setPlatformMode: (mode: PlatformMode) => void;
   activeNav: NavKey;
   setActiveNav: (nav: NavKey) => void;
   leadsTab: LeadsTab;
@@ -156,11 +162,23 @@ interface DemoContextValue {
   setAllAgents: (enabled: boolean) => void;
   // 核心数据
   leads: LeadEnterprise[];
+  internalLeads: InternalLeadItem[];
   projects: ProjectRecord[];
   issues: ProjectIssue[];
   notifications: NotificationItem[];
   toasts: ToastMessage[];
   showToast: (text: string, type?: 'success' | 'info' | 'warning') => void;
+  // 业务操作：内部线索与分配
+  submitInternalLead: (
+    item: Omit<InternalLeadItem, 'id' | 'code' | 'submittedAt' | 'status'>
+  ) => void;
+  assignInternalLead: (
+    leadId: string,
+    department: string,
+    owner: string,
+    decisionNote: string,
+    convertNow?: boolean
+  ) => void;
   // 业务操作：信息推送平台
   pushLeadToDept: (leadId: string, department: string, owner: string) => void;
   addLeadFollowUp: (leadId: string, content: string, result: LeadFollowUp['result']) => void;
@@ -192,6 +210,24 @@ interface DemoContextValue {
   }) => void;
   assignIssue: (issueId: string, assignedDept: string, deadline: string) => void;
   transferIssue: (issueId: string, targetDept: string, reason: string, deadline?: string) => void;
+  dispatchSubTask: (
+    issueId: string,
+    input: {
+      targetDept: string;
+      title: string;
+      requirement: string;
+      deadline: string;
+      technicalContext?: string;
+    }
+  ) => void;
+  urgeSubTask: (issueId: string, subTaskId: string, customMsg?: string) => void;
+  replySubTask: (
+    issueId: string,
+    subTaskId: string,
+    replyContent: string,
+    attachmentName?: string
+  ) => void;
+  confirmSubTask: (issueId: string, subTaskId: string) => void;
   submitCollaboratorFeedback: (issueId: string, feedback: string, attachmentName?: string) => void;
   confirmIssueAction: (
     issueId: string,
@@ -209,18 +245,22 @@ const DemoContext = createContext<DemoContextValue | null>(null);
 
 interface PersistedState {
   leads: LeadEnterprise[];
+  internalLeads?: InternalLeadItem[];
   projects: ProjectRecord[];
   issues: ProjectIssue[];
   notifications: NotificationItem[];
 }
 
-function loadInitialState(): PersistedState {
+function loadInitialState(): PersistedState & { internalLeads: InternalLeadItem[] } {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed.leads && parsed.projects && parsed.issues && parsed.notifications) {
-        return parsed;
+        return {
+          ...parsed,
+          internalLeads: parsed.internalLeads || INITIAL_INTERNAL_LEADS,
+        };
       }
     }
   } catch {
@@ -228,6 +268,7 @@ function loadInitialState(): PersistedState {
   }
   return {
     leads: INITIAL_LEADS,
+    internalLeads: INITIAL_INTERNAL_LEADS,
     projects: INITIAL_PROJECTS,
     issues: INITIAL_ISSUES,
     notifications: INITIAL_NOTIFICATIONS,
@@ -248,7 +289,8 @@ function loadAiPrefs(): Record<AiAgentKey, boolean> {
 
 const NAV_LABELS: Record<NavKey, string> = {
   dashboard: '工作台',
-  leads: '线索推送',
+  internal_leads: '主体考核与内部线索',
+  leads: '大数据线索池',
   enterprise_profile: '企业画像',
   project_management: '项目管理',
   project_report: '项目上报',
@@ -260,6 +302,7 @@ const NAV_LABELS: Record<NavKey, string> = {
 export const DemoProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const initial = loadInitialState();
   const [role, setRoleState] = useState<UserRole>('admin');
+  const [platformMode, setPlatformModeState] = useState<PlatformMode>('project');
   const [activeNav, setActiveNav] = useState<NavKey>('dashboard');
   const [leadsTab, setLeadsTab] = useState<LeadsTab>('pool');
   const [projectMgmtTab, setProjectMgmtTab] = useState<ProjectMgmtTab>('library');
@@ -270,6 +313,7 @@ export const DemoProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [focusIntent, setFocusIntent] = useState<FocusIntent | null>(null);
 
   const [leads, setLeads] = useState<LeadEnterprise[]>(initial.leads);
+  const [internalLeads, setInternalLeads] = useState<InternalLeadItem[]>(initial.internalLeads);
   const [projects, setProjects] = useState<ProjectRecord[]>(initial.projects);
   const [issues, setIssues] = useState<ProjectIssue[]>(initial.issues);
   const [notifications, setNotifications] = useState<NotificationItem[]>(initial.notifications);
@@ -286,12 +330,12 @@ export const DemoProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   useEffect(() => {
     try {
-      const state: PersistedState = { leads, projects, issues, notifications };
+      const state: PersistedState = { leads, internalLeads, projects, issues, notifications };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
       // ignore
     }
-  }, [leads, projects, issues, notifications]);
+  }, [leads, internalLeads, projects, issues, notifications]);
 
   useEffect(() => {
     try {
@@ -333,7 +377,25 @@ export const DemoProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   };
 
+  const setPlatformMode = (mode: PlatformMode) => {
+    if ((role === 'leader' || role === 'collaborator') && mode === 'leads') {
+      showToast('当前角色已隔离外部大数据线索平台', 'info');
+      return;
+    }
+    setPlatformModeState(mode);
+    setSelectedProjectId(null);
+    setSelectedIssueId(null);
+    setFocusIntent(null);
+    if (mode === 'leads') {
+      setLeadsTab('pool');
+      setActiveNav('leads');
+    } else {
+      setActiveNav(role === 'collaborator' ? 'issue_supervision' : 'dashboard');
+    }
+  };
+
   const navigateToProjects = (tab: ProjectMgmtTab = 'library') => {
+    setPlatformModeState('project');
     setSelectedProjectId(null);
     setSelectedIssueId(null);
     setFocusIntent(null);
@@ -342,6 +404,8 @@ export const DemoProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const navigateToLeads = (tab: LeadsTab = 'pool') => {
+    if (role === 'leader' || role === 'collaborator') return;
+    setPlatformModeState('leads');
     setSelectedProjectId(null);
     setSelectedIssueId(null);
     setFocusIntent(null);
@@ -475,23 +539,30 @@ export const DemoProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const setRole = (nextRole: UserRole) => {
     setRoleState(nextRole);
-    // 切换角色时清空所有临时抽屉、弹窗与表单草稿状态，避免跨角色残留
     setSelectedProjectId(null);
     setSelectedIssueId(null);
     setDraftFromLeadId(null);
     setEditingRejectedProjectId(null);
     setFocusIntent(null);
 
-    if (
-      (nextRole === 'collaborator' || nextRole === 'leader') &&
-      ['leads', 'enterprise_profile', 'project_report'].includes(activeNav)
-    ) {
-      setActiveNav(nextRole === 'collaborator' ? 'issue_supervision' : 'dashboard');
-    } else if (activeNav === 'project_report' || activeNav === 'enterprise_profile') {
-      setActiveNav('dashboard');
-    }
-    if (nextRole === 'collaborator' || nextRole === 'leader') {
+    if (nextRole === 'collaborator') {
+      // 协同单位仅可见派发给本单位的协办子任务单，彻底屏蔽全流程页面
+      setPlatformModeState('project');
+      setActiveNav('issue_supervision');
       setProjectMgmtTab('library');
+      return;
+    }
+    if (nextRole === 'leader') {
+      // 区领导视角自动锁定项目管理平台，彻底屏蔽外部大数据线索
+      setPlatformModeState('project');
+      if (['leads', 'enterprise_profile', 'project_report'].includes(activeNav)) {
+        setActiveNav('dashboard');
+      }
+      setProjectMgmtTab('library');
+      return;
+    }
+    if (activeNav === 'project_report' || activeNav === 'enterprise_profile') {
+      setActiveNav(platformMode === 'leads' ? 'leads' : 'dashboard');
     }
   };
 
@@ -1143,9 +1214,291 @@ export const DemoProvider: React.FC<{ children: React.ReactNode }> = ({ children
     );
   };
 
+  const submitInternalLead = (
+    item: Omit<InternalLeadItem, 'id' | 'code' | 'submittedAt' | 'status'>
+  ) => {
+    const newItem: InternalLeadItem = {
+      ...item,
+      id: `ilead-${Date.now()}`,
+      code: `NB-2026-${String(internalLeads.length + 22).padStart(3, '0')}`,
+      submittedAt: DEMO_TODAY,
+      status: '待投促分配',
+    };
+    setInternalLeads((prev) => [newItem, ...prev]);
+    pushNotification({
+      targetRole: 'admin',
+      title: `【内部线索提报】${item.sourceUnit} 提交新线索`,
+      content: `${item.projectName}（拟投 ${item.estimatedInvestment} 亿元），等待区投促中心评估分配。`,
+      navTarget: 'internal_leads',
+      level: 'info',
+    });
+    showToast(`内部线索已提交至区投促中心待分配`);
+  };
+
+  const assignInternalLead = (
+    leadId: string,
+    department: string,
+    owner: string,
+    decisionNote: string,
+    convertNow = false
+  ) => {
+    const found = internalLeads.find((l) => l.id === leadId);
+    if (!found) return;
+    setInternalLeads((prev) =>
+      prev.map((l) =>
+        l.id === leadId
+          ? {
+              ...l,
+              status: convertNow ? '已转项目推进' : '已同意实施',
+              assignedDepartment: department,
+              assignedOwner: owner,
+              assignedAt: DEMO_TODAY,
+              decisionNote: decisionNote.trim() || '经投促中心评估同意实施，已明确承接部门推进。',
+            }
+          : l
+      )
+    );
+    if (convertNow) {
+      const newProj: ProjectRecord = {
+        id: `proj-il-${Date.now()}`,
+        code: `ZS-2026-${String(projects.length + 11).padStart(3, '0')}`,
+        auditStatus: '已入库',
+        submittedAt: DEMO_TODAY,
+        auditedAt: DEMO_TODAY,
+        auditor: profile.name,
+        companyName: found.companyName,
+        creditCode: '91320100MA29NEW01X',
+        legalPerson: '待补充',
+        industry: found.industry,
+        registeredCapital: '10,000万元人民币',
+        contactName: found.submitter,
+        contactPhone: '138-0000-8899',
+        investorIntro: found.summary,
+        source: `内部提报（${found.sourceUnit}）`,
+        infoAcquiredDate: found.submittedAt,
+        projectName: found.projectName,
+        investmentAmount: found.estimatedInvestment,
+        plannedLandArea: found.plannedLandArea,
+        industryType: found.industry,
+        constructionContent: found.summary,
+        expectedStartDate: '2027-05-01',
+        expectedProductionDate: '2028-04-30',
+        utilitiesRequirement: { water: '待踏勘确认', electricity: '待踏勘确认', gas: '无特殊要求' },
+        enterpriseDemands: '由区投促中心统筹分配实施，进入选址与协议磋商阶段。',
+        stage: '在谈',
+        listStatus: '正常',
+        region: '高新东区·智造片区',
+        department,
+        owner,
+        subjectType: found.sourceSubjectType,
+        industryCategory: found.industryCategory,
+        isCollaborative: found.isCollaborative,
+        collaborativeUnits: found.isCollaborative ? [found.sourceUnit] : undefined,
+        location: {
+          address: '高新东区意向选址待现场打点',
+          lng: 118.8426,
+          lat: 32.0914,
+          mapX: 66,
+          mapY: 42,
+        },
+        sitePhotos: [],
+        timeline: [
+          {
+            id: `tl-il-${Date.now()}`,
+            date: DEMO_TODAY,
+            stage: '在谈',
+            title: `投促中心同意实施并分配至「${department}」推进`,
+            description: decisionNote.trim() || `来源：${found.sourceUnit}，现正式转入在谈推进。`,
+            operator: profile.name,
+            attachments: [],
+          },
+        ],
+      };
+      setProjects((prev) => [newProj, ...prev]);
+      showToast(`已同意实施并自动立项转入「${department}」项目库`);
+    } else {
+      showToast(`已分配至「${department} · ${owner}」跟进实施`);
+    }
+  };
+
+  const dispatchSubTask = (
+    issueId: string,
+    input: {
+      targetDept: string;
+      title: string;
+      requirement: string;
+      deadline: string;
+      technicalContext?: string;
+    }
+  ) => {
+    const iss = issues.find((i) => i.id === issueId);
+    if (!iss) return;
+    const proj = projects.find((p) => p.id === iss.projectId);
+    const existingCount = iss.subTasks?.length ?? 0;
+    const sub: IssueSubTask = {
+      id: `st-${Date.now()}`,
+      code: `${iss.code.replace('DB', 'XB')}-${existingCount + 1}`,
+      parentIssueId: issueId,
+      targetDept: input.targetDept,
+      title: input.title.trim(),
+      requirement: input.requirement.trim() || input.title.trim(),
+      deadline: input.deadline || '2026-12-02',
+      status: '待办理',
+      urgeCount: 0,
+      createdAt: getNowTimestamp(),
+      createdBy: `${profile.name}（${profile.department}）`,
+      maskedProjectRef: proj
+        ? `${proj.region} ${proj.location.parcelName || '重点产业地块'}配套协办`
+        : '全区重点产业地块配套协办',
+      technicalContext:
+        input.technicalContext?.trim() ||
+        (proj
+          ? `用地约 ${proj.plannedLandArea} 亩；用电：${proj.utilitiesRequirement.electricity}；用水：${proj.utilitiesRequirement.water}`
+          : '仅开放与本协办任务相关的必要技术参数'),
+      locationSummary: proj
+        ? `${proj.location.address}（${proj.location.lng.toFixed(4)}°E, ${proj.location.lat.toFixed(4)}°N）`
+        : '详见地块坐标附件',
+    };
+
+    setIssues((prev) =>
+      prev.map((i) =>
+        i.id === issueId
+          ? {
+              ...i,
+              status: i.status === '待分派' ? '办理中' : i.status,
+              subTasks: [...(i.subTasks || []), sub],
+              logs: [
+                ...i.logs,
+                {
+                  id: `il-${Date.now()}`,
+                  time: getNowTimestamp(),
+                  actor: `${profile.name}（${profile.department}）`,
+                  roleLabel: '统筹督办·单子任务流转',
+                  action: `拆分派发子任务 → ${input.targetDept}（保密隔离）`,
+                  content: `子任务【${sub.code}】${sub.title}（限期 ${sub.deadline}，仅开放脱敏技术参数，不开放项目全流程权限）`,
+                },
+              ],
+            }
+          : i
+      )
+    );
+    pushNotification({
+      targetRole: 'collaborator',
+      targetDept: input.targetDept,
+      title: `【新协办子任务】${sub.title}`,
+      content: `${profile.name}向贵单位派发单条协办子任务（限期 ${sub.deadline}），请及时在线回执。`,
+      navTarget: 'issue_supervision',
+      relatedId: issueId,
+      level: 'warning',
+    });
+    showToast(`已派发脱敏子任务至「${input.targetDept}」（不开放项目全流程权限）`);
+  };
+
+  const urgeSubTask = (issueId: string, subTaskId: string, customMsg?: string) => {
+    const iss = issues.find((i) => i.id === issueId);
+    const st = iss?.subTasks?.find((t) => t.id === subTaskId);
+    if (!iss || !st) return;
+    const nextUrge = st.urgeCount + 1;
+    const msg = customMsg?.trim() || '请加快办理此协办子任务并尽快提交意见回执！';
+    setIssues((prev) =>
+      prev.map((i) =>
+        i.id === issueId
+          ? {
+              ...i,
+              subTasks: (i.subTasks || []).map((t) =>
+                t.id === subTaskId ? { ...t, urgeCount: nextUrge } : t
+              ),
+              logs: [
+                ...i.logs,
+                {
+                  id: `il-${Date.now()}`,
+                  time: getNowTimestamp(),
+                  actor: profile.name,
+                  roleLabel: '统筹督办',
+                  action: `催办子任务 [${st.targetDept}]（第 ${nextUrge} 次）`,
+                  content: `${st.title}：${msg}`,
+                },
+              ],
+            }
+          : i
+      )
+    );
+    showToast(`已定向催办「${st.targetDept}」子任务（第 ${nextUrge} 次）`, 'warning');
+  };
+
+  const replySubTask = (
+    issueId: string,
+    subTaskId: string,
+    replyContent: string,
+    attachmentName?: string
+  ) => {
+    const iss = issues.find((i) => i.id === issueId);
+    const st = iss?.subTasks?.find((t) => t.id === subTaskId);
+    if (!iss || !st) return;
+    setIssues((prev) =>
+      prev.map((i) =>
+        i.id === issueId
+          ? {
+              ...i,
+              subTasks: (i.subTasks || []).map((t) =>
+                t.id === subTaskId
+                  ? {
+                      ...t,
+                      status: '已回复',
+                      replyContent: replyContent.trim(),
+                      replyAttachment: attachmentName?.trim() || t.replyAttachment,
+                      repliedAt: getNowTimestamp(),
+                      repliedBy: `${profile.name}（${profile.department}）`,
+                    }
+                  : t
+              ),
+              logs: [
+                ...i.logs,
+                {
+                  id: `il-${Date.now()}`,
+                  time: getNowTimestamp(),
+                  actor: `${profile.name}（${profile.department}）`,
+                  roleLabel: '协同单位·子任务回执',
+                  action: `子任务 [${st.code}] 已在线回执`,
+                  content: replyContent.trim(),
+                  attachments: attachmentName ? [attachmentName] : undefined,
+                },
+              ],
+            }
+          : i
+      )
+    );
+    pushNotification({
+      targetRole: 'admin',
+      title: `【子任务已回执】${st.targetDept} 已回复`,
+      content: `${st.title}：${replyContent.trim().slice(0, 48)}`,
+      navTarget: 'issue_supervision',
+      relatedId: issueId,
+      level: 'success',
+    });
+    showToast('协办子任务回执已提交，已自动回传统筹平台');
+  };
+
+  const confirmSubTask = (issueId: string, subTaskId: string) => {
+    setIssues((prev) =>
+      prev.map((i) =>
+        i.id === issueId
+          ? {
+              ...i,
+              subTasks: (i.subTasks || []).map((t) =>
+                t.id === subTaskId ? { ...t, status: '已确认' } : t
+              ),
+            }
+          : i
+      )
+    );
+    showToast('已确认该协办子任务办结');
+  };
+
   const resetDemoData = () => {
     localStorage.removeItem(STORAGE_KEY);
     setLeads(INITIAL_LEADS);
+    setInternalLeads(INITIAL_INTERNAL_LEADS);
     setProjects(INITIAL_PROJECTS);
     setIssues(INITIAL_ISSUES);
     setNotifications(INITIAL_NOTIFICATIONS);
@@ -1164,6 +1517,8 @@ export const DemoProvider: React.FC<{ children: React.ReactNode }> = ({ children
         role,
         profile,
         setRole,
+        platformMode,
+        setPlatformMode,
         activeNav,
         setActiveNav,
         leadsTab,
@@ -1197,11 +1552,14 @@ export const DemoProvider: React.FC<{ children: React.ReactNode }> = ({ children
         toggleAgent,
         setAllAgents,
         leads,
+        internalLeads,
         projects,
         issues,
         notifications,
         toasts,
         showToast,
+        submitInternalLead,
+        assignInternalLead,
         pushLeadToDept,
         addLeadFollowUp,
         startConvertLeadToProject,
@@ -1213,6 +1571,10 @@ export const DemoProvider: React.FC<{ children: React.ReactNode }> = ({ children
         createIssue,
         assignIssue,
         transferIssue,
+        dispatchSubTask,
+        urgeSubTask,
+        replySubTask,
+        confirmSubTask,
         submitCollaboratorFeedback,
         confirmIssueAction,
         urgeIssue,

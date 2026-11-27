@@ -160,7 +160,7 @@ export const DataAtlasExportPage: React.FC = () => {
     });
   }, [scopedProjects]);
 
-  const scopeLabel = role === 'admin' ? '全区数据' : `${profile.department}（本单位数据）`;
+  const scopeLabel = role === 'admin' || role === 'leader' ? '全区数据' : `${profile.department}（本单位数据）`;
 
   const copilotAnswerText = useMemo(() => {
     if (!activePrompt) return '';

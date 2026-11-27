@@ -14,6 +14,7 @@ export const ProjectManagementPage: React.FC = () => {
     issues,
     projectMgmtTab,
     setProjectMgmtTab,
+    selectedProjectId,
     openProjectReport,
   } = useDemo();
 
@@ -51,6 +52,11 @@ export const ProjectManagementPage: React.FC = () => {
       hiddenForCollab: true,
     },
   ];
+
+  // 进入项目详情二级子页面时，不叠加外层列表表头与 Tab，保持纯正二级页面体验
+  if (projectMgmtTab === 'library' && selectedProjectId) {
+    return <ProjectLibraryPage embedded />;
+  }
 
   return (
     <div className="space-y-4">
