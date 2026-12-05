@@ -25,6 +25,7 @@ export const ProjectAuditPage: React.FC<{
     rejectProject,
     openProjectReport,
     openProjectDetail,
+    openProjectResearch,
     focusIntent,
     clearFocusIntent,
     isAgentEnabled,
@@ -229,6 +230,13 @@ export const ProjectAuditPage: React.FC<{
 
                   {/* Action Column */}
                   <div className="flex lg:flex-col gap-2 shrink-0 lg:w-40">
+                    <button
+                      onClick={() => openProjectResearch(proj.id)}
+                      className="flex-1 lg:flex-none inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      AI 企业研判
+                    </button>
                     {role === 'admin' && proj.auditStatus === '待审核' && (
                       <>
                         <button

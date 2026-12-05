@@ -133,6 +133,7 @@ interface DemoContextValue {
   // 来源记忆与精准对象级跳转
   returnOrigin: ReturnOrigin;
   openEnterpriseProfile: (leadId: string) => void;
+  openProjectResearch: (projectId: string) => void;
   openProjectReport: (opts?: { fromLeadId?: string; rejectedProjectId?: string }) => void;
   goBackFromSecondary: () => void;
   openProjectDetail: (projectId: string) => void;
@@ -289,14 +290,14 @@ function loadAiPrefs(): Record<AiAgentKey, boolean> {
 
 const NAV_LABELS: Record<NavKey, string> = {
   dashboard: '工作台',
-  internal_leads: '主体考核与内部线索',
-  leads: '大数据线索池',
-  enterprise_profile: '企业画像',
+  internal_leads: '主体考核',
+  leads: '外部线索池',
+  enterprise_profile: '企业研判',
   project_management: '项目管理',
   project_report: '项目上报',
   issue_supervision: '问题督办',
   data_atlas: '数据图谱',
-  permissions: '权限说明',
+  permissions: '权限配置',
 };
 
 export const DemoProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -416,6 +417,12 @@ export const DemoProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const openEnterpriseProfile = (leadId: string) => {
     setReturnOrigin(captureCurrentOrigin());
     setSelectedLeadId(leadId);
+    setActiveNav('enterprise_profile');
+  };
+
+  const openProjectResearch = (projectId: string) => {
+    setReturnOrigin(captureCurrentOrigin());
+    setSelectedLeadId(`proj:${projectId}`);
     setActiveNav('enterprise_profile');
   };
 
@@ -553,16 +560,16 @@ export const DemoProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return;
     }
     if (nextRole === 'leader') {
-      // 区领导视角自动锁定项目管理平台，彻底屏蔽外部大数据线索
+      // 区领导可看主流程与企业研判，仅隐藏外部线索池与项目填报
       setPlatformModeState('project');
-      if (['leads', 'enterprise_profile', 'project_report'].includes(activeNav)) {
+      if (['leads', 'project_report'].includes(activeNav)) {
         setActiveNav('dashboard');
       }
       setProjectMgmtTab('library');
       return;
     }
-    if (activeNav === 'project_report' || activeNav === 'enterprise_profile') {
-      setActiveNav(platformMode === 'leads' ? 'leads' : 'dashboard');
+    if (activeNav === 'project_report') {
+      setActiveNav('dashboard');
     }
   };
 
@@ -1544,6 +1551,7 @@ export const DemoProvider: React.FC<{ children: React.ReactNode }> = ({ children
         navigateToLeads,
         returnOrigin,
         openEnterpriseProfile,
+        openProjectResearch,
         openProjectReport,
         goBackFromSecondary,
         openProjectDetail,

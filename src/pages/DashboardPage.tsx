@@ -141,40 +141,45 @@ export const DashboardPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      {/* Page Header */}
+        {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <div className="flex items-center gap-2.5 flex-wrap">
             <h1 className="text-lg font-bold text-slate-900">
-              {role === 'leader' ? '全区招商推进总览（领导极简视角）' : '全区招商项目工作台'}
+              {role === 'leader' ? '全区招商总览' : '招商工作台'}
             </h1>
             <span className="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-medium">
-              {profile.department} · {profile.name}
+              {profile.department}
             </span>
           </div>
-          <p className="text-xs text-slate-500 mt-0.5">
-            数据基准日 {DEMO_TODAY} · {profile.scopeNote}
-          </p>
+          <p className="text-xs text-slate-500 mt-0.5">基准日 {DEMO_TODAY}</p>
         </div>
 
         <div className="flex items-center gap-2 self-start">
+          <button
+            onClick={() => setActiveNav('enterprise_profile')}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-indigo-200 bg-indigo-50/80 text-indigo-700 hover:bg-indigo-100 transition-colors"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            企业研判
+          </button>
           <button
             onClick={() => {
               setExportDefaultTab('projects');
               setShowMeetingExport(true);
             }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-200 bg-white text-slate-800 hover:border-gov-400 hover:text-gov-700 shadow-2xs transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-slate-200 bg-white text-slate-800 hover:border-gov-400 hover:text-gov-700 shadow-2xs transition-colors"
           >
             <FileSpreadsheet className="w-3.5 h-3.5 text-gov-600" />
-            开会一键出正式表
+            出汇报表格
           </button>
           {(role === 'admin' || role === 'investment') && (
             <button
               onClick={() => openProjectReport()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-gov-600 text-white hover:bg-gov-700 shadow-xs transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-gov-600 text-white hover:bg-gov-700 shadow-xs transition-colors"
             >
               <FilePlus2 className="w-3.5 h-3.5" />
-              上报在谈项目
+              上报项目
             </button>
           )}
         </div>
@@ -200,7 +205,7 @@ export const DashboardPage: React.FC = () => {
             <span className="text-xs text-slate-500">/ {approvedProjects.length} 个在库项目</span>
           </div>
           <div className="mt-2 pt-2 border-t border-slate-100 text-[11px] text-gov-700 flex justify-between">
-            <span>{onlyRecent ? '已开启「仅看有进展」' : '点击一键聚焦增量变化'}</span>
+            <span>{onlyRecent ? '已筛选本周变化' : '点击筛选本周变化'}</span>
             <span>→</span>
           </div>
         </div>
@@ -292,9 +297,7 @@ export const DashboardPage: React.FC = () => {
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <span className="w-1 h-3.5 rounded-full bg-gov-600" />
-            <h2 className="text-sm font-bold text-slate-900">
-              全周期项目推进视图（在谈 → 签约 → 开工 → 施工 → 投产 → 政策兑现）
-            </h2>
+            <h2 className="text-sm font-bold text-slate-900">项目推进进度</h2>
           </div>
           <div className="flex items-center gap-4 text-xs">
             <button
@@ -377,7 +380,7 @@ export const DashboardPage: React.FC = () => {
                 </span>
               </div>
               <span className="text-[11px] text-slate-400">
-                {role === 'leader' ? '点开直看实景与详情' : '点标题看详情 · 点按钮办'}
+                {role === 'leader' ? '点击看详情' : '点击处理'}
               </span>
             </div>
 
@@ -561,15 +564,13 @@ export const DashboardPage: React.FC = () => {
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <span className="w-1 h-3.5 rounded-full bg-emerald-500" />
-            <h2 className="text-sm font-bold text-slate-900">
-              招商主体维度 · 产业办 / 街道 / 平台 / 驻点一季度目标进度
-            </h2>
+            <h2 className="text-sm font-bold text-slate-900">一季度招商主体目标</h2>
           </div>
           <button
             onClick={() => setActiveNav('internal_leads')}
             className="text-xs text-gov-600 hover:text-gov-800 font-medium"
           >
-            查看完整考核与内部线索分配 →
+            查看考核明细 →
           </button>
         </div>
 
@@ -633,7 +634,7 @@ export const DashboardPage: React.FC = () => {
         <div className="rounded-xl bg-slate-100/80 border border-slate-200 px-4 py-2.5 text-xs text-slate-500 flex items-center gap-2">
           <Sparkles className="w-3.5 h-3.5 text-gov-600 shrink-0" />
           <span>
-            当前为<strong>区领导极简视角</strong>：已自动隔离「大数据线索筛选推送平台」，仅聚焦全区重点项目增量进展、政策兑现资金与红牌卡点督导。
+            当前为<strong>区领导视角</strong>：已自动隐藏「外部线索池」，聚焦项目进展、企业研判、政策兑现与卡点督办。
           </span>
         </div>
       )}

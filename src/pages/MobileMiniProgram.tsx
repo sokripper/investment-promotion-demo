@@ -52,6 +52,7 @@ import {
   sortSubTasksNewestFirst,
 } from '../utils/helpers';
 import { StageBadge } from '../components/StatusBadges';
+import { getProjectResearchSummary } from '../utils/aiEngine';
 
 type MobileTab = 'progress' | 'alerts' | 'field' | 'brief';
 type ProgressFilter = 'recent' | 'all' | 'payout' | 'alert';
@@ -538,6 +539,32 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
                 </div>
               </div>
             </div>
+
+            {/* AI 企业研判摘要卡片 */}
+            {(() => {
+              const summary = getProjectResearchSummary(activeDetailProject);
+              return (
+                <div className="bg-gradient-to-br from-indigo-50/90 via-white to-blue-50/60 border border-indigo-200/80 rounded-2xl p-3.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-indigo-950 flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+                      AI 企业研判摘要
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-indigo-600 text-white text-[10px] font-bold">
+                      匹配度 {summary.score} 分 · {summary.verdict}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-700 leading-relaxed">
+                    <span className="font-semibold text-emerald-700">亮点：</span>
+                    {summary.highlights.join('；')}
+                  </div>
+                  <div className="text-[11px] text-amber-800 bg-amber-50/90 border border-amber-200/60 rounded-xl px-2.5 py-1.5 leading-snug">
+                    <span className="font-semibold">关注点：</span>
+                    {summary.riskAlert}
+                  </div>
+                </div>
+              );
+            })()}
 
             {activeDetailProject.policyPayout?.applying && (
               <div className="bg-amber-50/90 border border-amber-200/90 rounded-2xl p-3.5 space-y-1">

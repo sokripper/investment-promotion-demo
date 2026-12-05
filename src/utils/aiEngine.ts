@@ -92,8 +92,163 @@ export function recommendLeadDispatch(lead: LeadEnterprise): {
 }
 
 /**
- * 2. 一页纸招商研判报告生成
+ * 2. 一页纸招商研判报告生成（支持外部线索、库内项目、任意查询企业）
  */
+export function buildProfileFromProject(project: ProjectRecord): LeadEnterprise {
+  const muIntensity =
+    project.plannedLandArea > 0
+      ? Math.round((project.investmentAmount * 10000) / project.plannedLandArea)
+      : 1500;
+  const matchScore = Math.min(97, Math.max(82, 84 + Math.round((muIntensity - 1000) / 180)));
+  return {
+    id: `proj:${project.id}`,
+    companyName: project.companyName,
+    creditCode: project.creditCode,
+    legalPerson: project.legalPerson,
+    registeredCapital: project.registeredCapital,
+    establishedDate: '2018-06-15',
+    headquarters: project.region,
+    industry: project.industryType,
+    signalType: '产能扩张',
+    sourceChannel: `库内项目 · ${project.department}`,
+    signalSummary: `当前处于「${project.stage}」阶段：${project.projectName}（计划投资 ${project.investmentAmount} 亿元，拟用地 ${project.plannedLandArea} 亩）。`,
+    signalDate: project.submittedAt,
+    estimatedInvestment: project.investmentAmount,
+    matchScore,
+    status: '已转在谈项目',
+    assignedDepartment: project.department,
+    assignedOwner: project.owner,
+    convertedProjectId: project.id,
+    qccInfo: {
+      financingRound: project.investmentAmount >= 20 ? '产业龙头 / 战略融资' : '专精特新 / 成长型企业',
+      revenueScale: `达产预计产值 ${Math.round(project.investmentAmount * 1.8)} 亿元/年`,
+      patentsCount: 45 + (project.investmentAmount >= 20 ? 78 : 26),
+      subsidiariesCount: project.investmentAmount >= 20 ? 9 : 4,
+      riskLevel: '低风险',
+      shareholders: [project.companyName.slice(0, 4) + '控股集团', '产业引导基金', '核心创始团队'],
+    },
+    industryAnalysis: {
+      sectorTrend: `${project.industryType}处于高景气扩张周期，龙头产能加速向长三角核心园区集聚。`,
+      chainPosition: `项目聚焦「${project.industryCategory || '工业'}」关键环节，亩均投资约 ${muIntensity.toLocaleString()} 万元/亩。`,
+      localGapMatch: `契合本区「${project.region}」主导产业定位，可有效拉动上下游配套集聚。`,
+      scores: [
+        { subject: '产业契合', score: Math.min(98, matchScore + 2), fullMark: 100 },
+        { subject: '技术壁垒', score: Math.min(96, matchScore), fullMark: 100 },
+        { subject: '资本实力', score: project.investmentAmount >= 20 ? 94 : 86, fullMark: 100 },
+        { subject: '亩均效益', score: muIntensity >= 1500 ? 95 : 85, fullMark: 100 },
+        { subject: '落地可行性', score: project.stage === '在谈' ? 84 : 93, fullMark: 100 },
+      ],
+    },
+    websiteInfo: {
+      url: `www.${project.code.toLowerCase().replace(/[^a-z0-9]/g, '')}.com.cn`,
+      latestNews: project.constructionContent,
+      coreProducts: [project.industryType, project.projectName.slice(0, 12), '智能制造产线'],
+    },
+    policyOrientation: {
+      nationalPolicies: [
+        `国家「${project.industryType}」高质量发展与设备更新支持导向`,
+        '省市先进制造业与现代服务业融合发展重点扶持目录',
+      ],
+      localIncentives: [
+        project.policyPayout?.applying
+          ? `${project.policyPayout.policyName}（拟兑现 ${project.policyPayout.amountWan} 万元）`
+          : '重大产业项目落地专项扶持',
+        '拿地即开工并联审批通道',
+        '人才安居与研发设备补贴',
+      ],
+      complianceNote: `重点核查水（${project.utilitiesRequirement.water}）、电（${project.utilitiesRequirement.electricity}）等要素保障进度与环评准入。`,
+    },
+    followUps: [],
+  };
+}
+
+export function buildProfileFromCompanyName(companyName: string): LeadEnterprise {
+  const clean = companyName.trim();
+  return {
+    id: `custom:${clean}`,
+    companyName: clean,
+    creditCode: '91320100MA28DEMO9X',
+    legalPerson: '企查查实时核验',
+    registeredCapital: '10,000万元人民币',
+    establishedDate: '2019-04-20',
+    headquarters: '长三角产业核心区',
+    industry: '战略性新兴产业',
+    signalType: '对外投资',
+    sourceChannel: '企业名称即时检索',
+    signalSummary: `实时检索「${clean}」工商股权、专利技术与区域产业链契合度，支持一键生成招商研判专报。`,
+    signalDate: DEMO_TODAY,
+    estimatedInvestment: 10,
+    matchScore: 88,
+    status: '待推送',
+    qccInfo: {
+      financingRound: 'B+ 轮 / 专精特新“小巨人”',
+      revenueScale: '年营收约 6~10 亿元（增速 > 35%）',
+      patentsCount: 52,
+      subsidiariesCount: 4,
+      riskLevel: '低风险',
+      shareholders: ['核心创始团队（52%）', '知名产业投资基金（31%）', '员工持股平台（17%）'],
+    },
+    industryAnalysis: {
+      sectorTrend: '所属细分赛道具备国产替代与产能外溢趋势，近期扩产诉求明确。',
+      chainPosition: '具备核心工艺与头部客户认证壁垒，属于强链补链优质标的。',
+      localGapMatch: '与本区高新东区智造片区载体与供应链配套高度互补。',
+      scores: [
+        { subject: '产业契合', score: 90, fullMark: 100 },
+        { subject: '技术壁垒', score: 88, fullMark: 100 },
+        { subject: '资本实力', score: 85, fullMark: 100 },
+        { subject: '亩均效益', score: 89, fullMark: 100 },
+        { subject: '落地可行性', score: 87, fullMark: 100 },
+      ],
+    },
+    websiteInfo: {
+      url: '企查查 / 官网实时聚合',
+      latestNews: `「${clean}」近一年新增核心发明专利与华东区业务布局动向，建议尽快安排首轮高层对接。`,
+      coreProducts: ['核心智能装备', '关键材料/模组', '行业数字化解决方案'],
+    },
+    policyOrientation: {
+      nationalPolicies: ['国家专精特新“小巨人”培育支持政策', '制造业高质量发展专项引导目录'],
+      localIncentives: ['高标厂房租金减免', '设备投资补贴', '研发费用加计与人才绿卡'],
+      complianceNote: '首轮洽谈建议重点核实企业近两年实缴纳税、用地强度及能耗环评指标。',
+    },
+    followUps: [],
+  };
+}
+
+export function getProjectResearchSummary(project: ProjectRecord): {
+  score: number;
+  muIntensity: number;
+  verdict: string;
+  highlights: string[];
+  riskAlert: string;
+  bullets: string[];
+} {
+  const muIntensity =
+    project.plannedLandArea > 0
+      ? Math.round((project.investmentAmount * 10000) / project.plannedLandArea)
+      : 1500;
+  const score = Math.min(97, Math.max(82, 84 + Math.round((muIntensity - 1000) / 180)));
+  const verdict = score >= 90 ? '重点推荐' : '建议推进';
+  const highlights = [
+    `亩均投资 ${muIntensity.toLocaleString()} 万/亩`,
+    `${project.industryType}强链项目（${project.stage}）`,
+  ];
+  const riskAlert = project.policyPayout?.applying
+    ? `正申报「${project.policyPayout.policyName}」${project.policyPayout.amountWan}万元，注意核验达产条款`
+    : `重点跟进用电/环评保障（${project.utilitiesRequirement.electricity}）`;
+  return {
+    score,
+    muIntensity,
+    verdict,
+    highlights,
+    riskAlert,
+    bullets: [
+      `亩均投资约 ${muIntensity.toLocaleString()} 万元/亩（${muIntensity >= 1000 ? '达标' : '偏低需复核'}）`,
+      `属「${project.industryType}」强链项目，当前处于「${project.stage}」阶段`,
+      riskAlert,
+    ],
+  };
+}
+
 export function generateResearchReport(lead: LeadEnterprise): string {
   return `【一页纸招商研判专报】${lead.companyName}
 生成日期：${DEMO_TODAY} ｜ 区域综合契合度：${lead.matchScore} / 100 分

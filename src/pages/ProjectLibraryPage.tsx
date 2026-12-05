@@ -64,6 +64,7 @@ export const ProjectLibraryPage: React.FC<{ embedded?: boolean }> = ({ embedded 
     addProjectSitePhoto,
     createIssue,
     openIssueAction,
+    openProjectResearch,
     isAgentEnabled,
   } = useDemo();
 
@@ -237,6 +238,13 @@ export const ProjectLibraryPage: React.FC<{ embedded?: boolean }> = ({ embedded 
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={() => openProjectResearch(activeProject.id)}
+              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              AI 企业研判
+            </button>
             {(role === 'admin' || role === 'investment') && (
               <>
                 <button
