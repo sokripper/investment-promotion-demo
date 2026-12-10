@@ -5,10 +5,26 @@ import {
   IssueWorkflowStatus,
   LeadStatus,
   ListStatus,
+  ProjectLevel,
   ProjectStage,
   SignalType,
 } from '../types';
 import { DeadlineState } from '../utils/helpers';
+
+export const ProjectLevelBadge: React.FC<{ level?: ProjectLevel }> = ({ level = '一般项目' }) => {
+  if (level === '重点项目') {
+    return (
+      <span className="inline-flex items-center px-1.5 py-0.5 text-[11px] font-bold rounded bg-indigo-50 text-indigo-700 border border-indigo-200/80 whitespace-nowrap">
+        重点项目
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center px-1.5 py-0.5 text-[11px] font-medium rounded bg-slate-100 text-slate-600 whitespace-nowrap">
+      一般项目
+    </span>
+  );
+};
 
 export const StageBadge: React.FC<{ stage: ProjectStage }> = ({ stage }) => {
   const styles: Record<ProjectStage, string> = {

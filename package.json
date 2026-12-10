@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "build:offline": "tsc && vite build --config vite.offline.config.ts",
     "preview": "vite preview"
   },
   "dependencies": {

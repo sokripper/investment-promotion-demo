@@ -70,6 +70,7 @@ export const ProjectReportPage: React.FC = () => {
   const [source, setSource] = useState('产业链以商招商');
   const [infoAcquiredDate, setInfoAcquiredDate] = useState(DEMO_TODAY);
   const [projectName, setProjectName] = useState('');
+  const [projectLevel, setProjectLevel] = useState<'重点项目' | '一般项目'>('重点项目');
   const [investmentAmount, setInvestmentAmount] = useState('15');
   const [plannedLandArea, setPlannedLandArea] = useState('80');
   const [industryType, setIndustryType] = useState(INDUSTRIES[0]);
@@ -135,6 +136,10 @@ export const ProjectReportPage: React.FC = () => {
       setSource(editingProject.source);
       setInfoAcquiredDate(editingProject.infoAcquiredDate);
       setProjectName(editingProject.projectName);
+      setProjectLevel(
+        editingProject.projectLevel ||
+          (editingProject.investmentAmount >= 15 ? '重点项目' : '一般项目')
+      );
       setInvestmentAmount(String(editingProject.investmentAmount));
       setPlannedLandArea(String(editingProject.plannedLandArea));
       setIndustryType(editingProject.industryType);
@@ -353,6 +358,7 @@ export const ProjectReportPage: React.FC = () => {
       source,
       infoAcquiredDate,
       projectName: projectName.trim(),
+      projectLevel,
       investmentAmount: Number(investmentAmount) || 0,
       plannedLandArea: Number(plannedLandArea) || 0,
       industryType,
@@ -666,6 +672,18 @@ export const ProjectReportPage: React.FC = () => {
               className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-gov-500"
               required
             />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">项目分级</label>
+            <select
+              value={projectLevel}
+              onChange={(e) => setProjectLevel(e.target.value as '重点项目' | '一般项目')}
+              className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white"
+            >
+              <option value="重点项目">重点项目（区级重点督导）</option>
+              <option value="一般项目">一般项目</option>
+            </select>
           </div>
 
           <div>

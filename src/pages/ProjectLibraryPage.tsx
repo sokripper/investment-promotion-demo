@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Building2,
@@ -24,6 +24,7 @@ import {
   IssueIndicator,
   ListStatus,
   ProjectIssue,
+  ProjectLevel,
   ProjectRecord,
   ProjectStage,
 } from '../types';
@@ -38,6 +39,7 @@ import {
   IssueIndicatorBadge,
   IssueWorkflowBadge,
   ListStatusBadge,
+  ProjectLevelBadge,
   StageBadge,
 } from '../components/StatusBadges';
 import { ParkMapPicker } from '../components/ParkMapPicker';
@@ -65,17 +67,49 @@ export const ProjectLibraryPage: React.FC<{ embedded?: boolean }> = ({ embedded 
     createIssue,
     openIssueAction,
     openProjectResearch,
+    projectListPresetFilter,
+    clearProjectListPresetFilter,
+    setActiveNav,
     isAgentEnabled,
   } = useDemo();
 
   const [keyword, setKeyword] = useState('');
+  const [levelFilter, setLevelFilter] = useState<'全部' | ProjectLevel>('全部');
   const [regionFilter, setRegionFilter] = useState('全部');
   const [industryFilter, setIndustryFilter] = useState('全部');
   const [stageFilter, setStageFilter] = useState<string>('全部');
   const [indicatorFilter, setIndicatorFilter] = useState<string>('全部');
   const [onlyRecent, setOnlyRecent] = useState(false);
   const [onlyPayout, setOnlyPayout] = useState(false);
+  const [drilldownLabel, setDrilldownLabel] = useState<string | null>(null);
   const [showMeetingExport, setShowMeetingExport] = useState(false);
+
+  // 响应首页饼图/汇总卡片的下钻跳转，自动同步筛选条件
+  useEffect(() => {
+    if (!projectListPresetFilter) return;
+    setKeyword('');
+    setRegionFilter('全部');
+    setIndustryFilter('全部');
+    setOnlyRecent(false);
+    setOnlyPayout(false);
+    setLevelFilter(projectListPresetFilter.level || '全部');
+    setStageFilter(projectListPresetFilter.stage || '全部');
+    setIndicatorFilter(projectListPresetFilter.indicator || '全部');
+    setDrilldownLabel(projectListPresetFilter.label || '首页饼图筛选明细');
+  }, [projectListPresetFilter]);
+
+  const resetAllFilters = () => {
+    setKeyword('');
+    setLevelFilter('全部');
+    setRegionFilter('全部');
+    setIndustryFilter('全部');
+    setStageFilter('全部');
+    setIndicatorFilter('全部');
+    setOnlyRecent(false);
+    setOnlyPayout(false);
+    setDrilldownLabel(null);
+    clearProjectListPresetFilter();
+  };
 
   // Secondary Page Modals
   const [showAddTimeline, setShowAddTimeline] = useState(false);
@@ -111,12 +145,19 @@ export const ProjectLibraryPage: React.FC<{ embedded?: boolean }> = ({ embedded 
   const filteredProjects = useMemo(() => {
     return approvedScopedProjects.filter((p) => {
       const { indicator } = getProjectIssueIndicator(p.id, issues);
+      const level: ProjectLevel =
+        p.projectLevel || (p.investmentAmount >= 15 ? '重点项目' : '一般项目');
       if (onlyRecent && !getProjectRecentProgressInfo(p).isRecent) return false;
       if (onlyPayout && !p.policyPayout?.applying) return false;
+      if (levelFilter !== '全部' && level !== levelFilter) return false;
       if (regionFilter !== '全部' && p.region !== regionFilter) return false;
       if (industryFilter !== '全部' && p.industryType !== industryFilter) return false;
       if (stageFilter !== '全部' && p.stage !== stageFilter) return false;
-      if (indicatorFilter !== '全部' && indicator !== indicatorFilter) return false;
+      if (indicatorFilter === '异常') {
+        if (indicator === '正常推进') return false;
+      } else if (indicatorFilter !== '全部' && indicator !== indicatorFilter) {
+        return false;
+      }
       if (keyword.trim()) {
         const kw = keyword.trim().toLowerCase();
         return (
@@ -133,6 +174,7 @@ export const ProjectLibraryPage: React.FC<{ embedded?: boolean }> = ({ embedded 
     issues,
     onlyRecent,
     onlyPayout,
+    levelFilter,
     regionFilter,
     industryFilter,
     stageFilter,
@@ -222,6 +264,7 @@ export const ProjectLibraryPage: React.FC<{ embedded?: boolean }> = ({ embedded 
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-mono text-xs text-slate-400">{activeProject.code}</span>
+                <ProjectLevelBadge level={activeProject.projectLevel} />
                 <StageBadge stage={activeProject.stage} />
                 {recentInfo.isRecent && (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50 text-gov-700 text-[11px] font-semibold">
@@ -739,10 +782,63 @@ export const ProjectLibraryPage: React.FC<{ embedded?: boolean }> = ({ embedded 
         </div>
       )}
 
+      {/* 首页饼图下钻提示条 */}
+      {drilldownLabel && (
+        <div className="rounded-xl bg-blue-50/90 border border-gov-300 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2 text-gov-900">
+            <span className="px-2 py-0.5 rounded-full bg-gov-600 text-white text-[10px] font-bold">
+              饼图下钻明细
+            </span>
+            <span className="font-semibold">{drilldownLabel}</span>
+            <span className="text-gov-700">（当前匹配 {filteredProjects.length} 个项目）</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                clearProjectListPresetFilter();
+                setActiveNav('dashboard');
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-gov-300 bg-white text-gov-700 font-medium hover:bg-blue-50"
+            >
+              <ArrowLeft className="w-3 h-3" />
+              返回首页饼图
+            </button>
+            <button
+              type="button"
+              onClick={resetAllFilters}
+              className="px-2.5 py-1 rounded-lg text-slate-600 hover:bg-white hover:text-slate-900 font-medium"
+            >
+              清除筛选看全部
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Unified Filter Bar */}
       <div className="bg-white rounded-xl border border-slate-200/90 p-3.5 space-y-2.5">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative flex-1 min-w-[200px]">
+          {/* 项目分级筛选 */}
+          <div className="inline-flex rounded-lg bg-slate-100 p-0.5 text-xs shrink-0">
+            {(['全部', '重点项目', '一般项目'] as const).map((lv) => (
+              <button
+                key={lv}
+                type="button"
+                onClick={() => {
+                  setLevelFilter(lv);
+                  setDrilldownLabel(null);
+                }}
+                className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
+                  levelFilter === lv
+                    ? 'bg-white text-indigo-700 font-semibold shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {lv === '全部' ? '全部级别' : lv}
+              </button>
+            ))}
+          </div>
+          <div className="relative flex-1 min-w-[180px]">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
@@ -822,19 +918,24 @@ export const ProjectLibraryPage: React.FC<{ embedded?: boolean }> = ({ embedded 
             ))}
           </div>
 
-          <div className="flex items-center gap-1.5">
-            {(['全部', '问题超期', '存在问题', '正常推进'] as ('全部' | IssueIndicator)[]).map(
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {(['全部', '异常', '问题超期', '存在问题', '正常推进'] as ('全部' | '异常' | IssueIndicator)[]).map(
               (ind) => (
                 <button
                   key={ind}
-                  onClick={() => setIndicatorFilter(ind)}
+                  onClick={() => {
+                    setIndicatorFilter(ind);
+                    setDrilldownLabel(null);
+                  }}
                   className={`px-2 py-1 rounded-md text-[11px] font-medium ${
                     indicatorFilter === ind
-                      ? 'bg-slate-200 text-slate-900 font-semibold'
+                      ? ind === '异常' || ind === '问题超期'
+                        ? 'bg-rose-100 text-rose-800 font-semibold'
+                        : 'bg-slate-200 text-slate-900 font-semibold'
                       : 'text-slate-500 hover:bg-slate-100'
                   }`}
                 >
-                  {ind}
+                  {ind === '异常' ? '全部异常' : ind}
                 </button>
               )
             )}
@@ -878,8 +979,9 @@ export const ProjectLibraryPage: React.FC<{ embedded?: boolean }> = ({ embedded 
                       onClick={() => setSelectedProjectId(p.id)}
                       className="hover:bg-slate-50/80 cursor-pointer transition-colors"
                     >
-                      <td className="py-3 px-3.5 max-w-[300px]">
+                      <td className="py-3 px-3.5 max-w-[320px]">
                         <div className="flex items-center gap-1.5">
+                          <ProjectLevelBadge level={p.projectLevel} />
                           {recent.isRecent && (
                             <span className="w-2 h-2 rounded-full bg-gov-600 shrink-0" />
                           )}

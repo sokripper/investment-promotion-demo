@@ -20,6 +20,7 @@ import {
   NotificationItem,
   PlatformMode,
   ProjectIssue,
+  ProjectListPresetFilter,
   ProjectMgmtTab,
   ProjectRecord,
   ProjectStage,
@@ -31,7 +32,7 @@ import {
 } from '../types';
 import { getNowTimestamp } from '../utils/helpers';
 
-const STORAGE_KEY = 'zhizhaotong_demo_state_v3';
+const STORAGE_KEY = 'zhizhaotong_demo_state_v4';
 const AI_PREFS_KEY = 'zhizhaotong_ai_agents_v3';
 
 export const ALL_AI_AGENTS: {
@@ -130,6 +131,9 @@ interface DemoContextValue {
   setProjectMgmtTab: (tab: ProjectMgmtTab) => void;
   navigateToProjects: (tab?: ProjectMgmtTab) => void;
   navigateToLeads: (tab?: LeadsTab) => void;
+  projectListPresetFilter: ProjectListPresetFilter | null;
+  openProjectListWithFilter: (filter: ProjectListPresetFilter) => void;
+  clearProjectListPresetFilter: () => void;
   // 来源记忆与精准对象级跳转
   returnOrigin: ReturnOrigin;
   openEnterpriseProfile: (leadId: string) => void;
@@ -307,6 +311,8 @@ export const DemoProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [activeNav, setActiveNav] = useState<NavKey>('dashboard');
   const [leadsTab, setLeadsTab] = useState<LeadsTab>('pool');
   const [projectMgmtTab, setProjectMgmtTab] = useState<ProjectMgmtTab>('library');
+  const [projectListPresetFilter, setProjectListPresetFilter] =
+    useState<ProjectListPresetFilter | null>(null);
   const [returnOrigin, setReturnOrigin] = useState<ReturnOrigin>({
     nav: 'dashboard',
     label: '工作台',
@@ -400,8 +406,23 @@ export const DemoProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setSelectedProjectId(null);
     setSelectedIssueId(null);
     setFocusIntent(null);
+    setProjectListPresetFilter(null);
     setProjectMgmtTab(tab);
     setActiveNav('project_management');
+  };
+
+  const openProjectListWithFilter = (filter: ProjectListPresetFilter) => {
+    setPlatformModeState('project');
+    setSelectedProjectId(null);
+    setSelectedIssueId(null);
+    setFocusIntent(null);
+    setProjectMgmtTab('library');
+    setProjectListPresetFilter(filter);
+    setActiveNav('project_management');
+  };
+
+  const clearProjectListPresetFilter = () => {
+    setProjectListPresetFilter(null);
   };
 
   const navigateToLeads = (tab: LeadsTab = 'pool') => {
@@ -1549,6 +1570,9 @@ export const DemoProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setProjectMgmtTab,
         navigateToProjects,
         navigateToLeads,
+        projectListPresetFilter,
+        openProjectListWithFilter,
+        clearProjectListPresetFilter,
         returnOrigin,
         openEnterpriseProfile,
         openProjectResearch,

@@ -116,8 +116,16 @@ export interface LeadEnterprise {
 
 export type ProjectStage = '在谈' | '签约' | '开工' | '施工' | '投产' | '政策兑现';
 export const ALL_PROJECT_STAGES: ProjectStage[] = ['在谈', '签约', '开工', '施工', '投产', '政策兑现'];
+export type ProjectLevel = '重点项目' | '一般项目';
 export type IndustryCategory = '工业' | '服务业';
 export type SubjectUnitType = '街道' | '产业办' | '平台' | '驻点';
+
+export interface ProjectListPresetFilter {
+  level?: ProjectLevel | '全部';
+  indicator?: IssueIndicator | '全部' | '异常';
+  stage?: ProjectStage | '全部';
+  label?: string;
+}
 
 export interface SitePhoto {
   name: string;
@@ -195,6 +203,7 @@ export interface ProjectRecord {
   source: string;
   infoAcquiredDate: string;
   projectName: string;
+  projectLevel?: ProjectLevel;
   investmentAmount: number; // 亿元
   plannedLandArea: number; // 亩
   industryType: string;
