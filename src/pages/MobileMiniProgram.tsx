@@ -51,11 +51,11 @@ import {
   sortIssueLogsNewestFirst,
   sortSubTasksNewestFirst,
 } from '../utils/helpers';
-import { StageBadge } from '../components/StatusBadges';
+import { ProjectLevelBadge, StageBadge } from '../components/StatusBadges';
 import { getProjectResearchSummary } from '../utils/aiEngine';
 
 type MobileTab = 'progress' | 'alerts' | 'field' | 'brief';
-type ProgressFilter = 'recent' | 'all' | 'payout' | 'alert';
+type ProgressFilter = 'recent' | 'all' | 'key' | 'payout' | 'alert';
 
 type MobileSubPage =
   | { kind: 'project'; projectId: string }
@@ -124,6 +124,7 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
 
   const [tab, setTab] = useState<MobileTab>('progress');
   const [progressFilter, setProgressFilter] = useState<ProgressFilter>('recent');
+  const [briefPieScope, setBriefPieScope] = useState<'all' | 'key'>('all');
   const [alertFilter, setAlertFilter] = useState<'all' | 'overdue' | 'unassigned'>('all');
   const [subPage, setSubPage] = useState<MobileSubPage>(null);
   const [previewPhoto, setPreviewPhoto] = useState<{
@@ -222,9 +223,14 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
   );
 
   const displayedProjects = useMemo(() => {
+    const keyProjects = visibleProjects.filter(
+      (p) => (p.projectLevel || (p.investmentAmount >= 15 ? '重点项目' : '一般项目')) === '重点项目'
+    );
     const base =
       progressFilter === 'recent'
         ? recentProjects
+        : progressFilter === 'key'
+        ? keyProjects
         : progressFilter === 'payout'
         ? payoutProjects
         : progressFilter === 'alert'
@@ -238,6 +244,42 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
       return ra.daysAgo - rb.daysAgo;
     });
   }, [progressFilter, recentProjects, payoutProjects, alertProjects, visibleProjects]);
+
+  const keyOnlyProjects = useMemo(
+    () =>
+      visibleProjects.filter(
+        (p) => (p.projectLevel || (p.investmentAmount >= 15 ? '重点项目' : '一般项目')) === '重点项目'
+      ),
+    [visibleProjects]
+  );
+
+  const briefHealthData = useMemo(() => {
+    const scopeList = briefPieScope === 'key' ? keyOnlyProjects : visibleProjects;
+    const total = scopeList.length;
+    const defs = [
+      { key: '正常推进' as const, label: '进度正常', color: '#10b981', targetFilter: (briefPieScope === 'key' ? 'key' : 'all') as ProgressFilter },
+      { key: '存在问题' as const, label: '存在问题', color: '#f59e0b', targetFilter: 'alert' as ProgressFilter },
+      { key: '问题超期' as const, label: '问题超期', color: '#e11d48', targetFilter: 'alert' as ProgressFilter },
+    ];
+    const radius = 36;
+    const circumference = 2 * Math.PI * radius;
+    let accRatio = 0;
+    const items = defs.map((d) => {
+      const count = scopeList.filter((p) => getProjectIssueIndicator(p.id, issues).indicator === d.key).length;
+      const ratio = total > 0 ? count / total : 0;
+      const dashLen = ratio * circumference;
+      const dashOffset = -accRatio * circumference;
+      accRatio += ratio;
+      return {
+        ...d,
+        count,
+        pct: total > 0 ? Math.round(ratio * 100) : 0,
+        dashLen,
+        dashOffset,
+      };
+    });
+    return { total, radius, circumference, items };
+  }, [briefPieScope, keyOnlyProjects, visibleProjects, issues]);
 
   const displayedAlerts = useMemo(() => {
     const list =
@@ -1057,9 +1099,10 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
                 <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
                   {[
                     { key: 'recent' as const, label: `仅看本周有进展 (${recentProjects.length})` },
-                    { key: 'all' as const, label: `全部项目 (${visibleProjects.length})` },
-                    { key: 'alert' as const, label: `有卡点 (${alertProjects.length})` },
-                    { key: 'payout' as const, label: `政策兑现 (${payoutProjects.length})` },
+                    { key: 'all' as const, label: `全部 (${visibleProjects.length})` },
+                    { key: 'key' as const, label: `重点项目 (${keyOnlyProjects.length})` },
+                    { key: 'alert' as const, label: `异常 (${alertProjects.length})` },
+                    { key: 'payout' as const, label: `兑现 (${payoutProjects.length})` },
                   ].map((f) => (
                     <button
                       key={f.key}
@@ -1093,6 +1136,7 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
                       >
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-1.5 flex-wrap">
+                            <ProjectLevelBadge level={p.projectLevel} />
                             <StageBadge stage={p.stage} />
                             {recent.isRecent && (
                               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-50 text-gov-700 text-[10px] font-semibold">
@@ -1371,6 +1415,241 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
 
             {tab === 'brief' && (
               <div className="space-y-3 pb-4">
+                {/* 1. 环形饼图：全区 / 重点项目进度健康度（点击直达明细） */}
+                <div className="bg-white rounded-2xl p-4 border border-slate-200/80 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-gov-600" />
+                      项目进度健康分布
+                    </span>
+                    <div className="inline-flex rounded-lg bg-slate-100 p-0.5 text-[10px]">
+                      <button
+                        type="button"
+                        onClick={() => setBriefPieScope('all')}
+                        className={`px-2 py-0.5 rounded-md transition-colors ${
+                          briefPieScope === 'all'
+                            ? 'bg-white text-gov-700 font-bold shadow-2xs'
+                            : 'text-slate-500'
+                        }`}
+                      >
+                        全区 ({visibleProjects.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setBriefPieScope('key')}
+                        className={`px-2 py-0.5 rounded-md transition-colors ${
+                          briefPieScope === 'key'
+                            ? 'bg-white text-indigo-700 font-bold shadow-2xs'
+                            : 'text-slate-500'
+                        }`}
+                      >
+                        重点 ({keyOnlyProjects.length})
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-4">
+                    <div className="relative w-24 h-24 shrink-0">
+                      <svg viewBox="0 0 100 100" className="w-full h-full -rotate-90">
+                        <circle
+                          cx="50"
+                          cy="50"
+                          r={briefHealthData.radius}
+                          fill="none"
+                          stroke="#f1f5f9"
+                          strokeWidth="12"
+                        />
+                        {briefHealthData.items.map((seg) =>
+                          seg.count > 0 ? (
+                            <circle
+                              key={seg.key}
+                              cx="50"
+                              cy="50"
+                              r={briefHealthData.radius}
+                              fill="none"
+                              stroke={seg.color}
+                              strokeWidth="12"
+                              strokeDasharray={`${Math.max(0, seg.dashLen - 2)} ${briefHealthData.circumference}`}
+                              strokeDashoffset={seg.dashOffset}
+                              strokeLinecap="butt"
+                            />
+                          ) : null
+                        )}
+                      </svg>
+                      <div className="absolute inset-0 flex flex-col items-center justify-center">
+                        <span className="text-lg font-bold text-slate-900 leading-none">
+                          {briefHealthData.total}
+                        </span>
+                        <span className="text-[9px] text-slate-400 mt-0.5">
+                          {briefPieScope === 'key' ? '重点项目' : '在库总数'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex-1 space-y-1.5">
+                      {briefHealthData.items.map((seg) => (
+                        <button
+                          key={seg.key}
+                          type="button"
+                          onClick={() => {
+                            setProgressFilter(seg.targetFilter);
+                            setTab('progress');
+                          }}
+                          className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-slate-50 hover:bg-blue-50/60 border border-slate-100 text-[11px] transition-colors"
+                        >
+                          <span className="flex items-center gap-1.5 font-medium text-slate-700">
+                            <span
+                              className="w-2 h-2 rounded-full shrink-0"
+                              style={{ backgroundColor: seg.color }}
+                            />
+                            {seg.label}
+                          </span>
+                          <span className="flex items-center gap-1.5">
+                            <strong className="text-slate-900">{seg.count} 个</strong>
+                            <span className="text-[10px] text-slate-400 w-7 text-right">
+                              {seg.pct}%
+                            </span>
+                            <ChevronRight className="w-3 h-3 text-slate-300" />
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* 2. 全周期 6 阶段分布：3×2 语义色瓷砖网格（告别千篇一律进度条） */}
+                <div className="bg-white rounded-2xl p-4 border border-slate-200/80 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                      <Layers className="w-3.5 h-3.5 text-gov-600" />
+                      全周期 6 阶段分布
+                    </span>
+                    <span className="text-[10px] text-slate-400">共 {visibleProjects.length} 项</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {stageSummary.map((item) => {
+                      const tileStyle: Record<
+                        ProjectStage,
+                        { bg: string; dot: string; text: string }
+                      > = {
+                        在谈: { bg: 'bg-slate-50 border-slate-200/80', dot: 'bg-slate-500', text: 'text-slate-700' },
+                        签约: { bg: 'bg-sky-50/70 border-sky-200/70', dot: 'bg-sky-500', text: 'text-sky-800' },
+                        开工: { bg: 'bg-blue-50/75 border-blue-200/70', dot: 'bg-gov-600', text: 'text-gov-800' },
+                        施工: { bg: 'bg-indigo-50/70 border-indigo-200/70', dot: 'bg-indigo-600', text: 'text-indigo-800' },
+                        投产: { bg: 'bg-emerald-50/70 border-emerald-200/70', dot: 'bg-emerald-500', text: 'text-emerald-800' },
+                        政策兑现: { bg: 'bg-amber-50/75 border-amber-200/80', dot: 'bg-amber-500', text: 'text-amber-900' },
+                      };
+                      const st = tileStyle[item.stage];
+                      return (
+                        <button
+                          key={item.stage}
+                          type="button"
+                          onClick={() => {
+                            setProgressFilter(item.stage === '政策兑现' ? 'payout' : 'all');
+                            setTab('progress');
+                          }}
+                          className={`rounded-xl border p-2.5 text-left transition-all active:scale-[0.98] ${st.bg}`}
+                        >
+                          <div className="flex items-center gap-1.5">
+                            <span className={`w-1.5 h-1.5 rounded-full ${st.dot}`} />
+                            <span className={`text-[10px] font-semibold ${st.text}`}>
+                              {item.stage === '政策兑现' ? '政策兑现' : item.stage}
+                            </span>
+                          </div>
+                          <div className="mt-1.5 flex items-baseline gap-0.5">
+                            <span className="text-lg font-bold text-slate-900 leading-none">
+                              {item.count}
+                            </span>
+                            <span className="text-[10px] text-slate-500">个</span>
+                          </div>
+                          <div className="text-[10px] text-slate-500 mt-1 font-medium">
+                            {item.invest} 亿元
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 3. 各招商主体一季度目标：2×2 圆形达成率仪表盘 */}
+                <div className="bg-white rounded-2xl p-4 border border-slate-200/80 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                      <Target className="w-3.5 h-3.5 text-gov-600" />
+                      各招商主体一季度达成率
+                    </span>
+                    <span className="text-[10px] text-slate-400">4 大主体考核</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {SUBJECT_TARGETS.map((st) => {
+                      const pct = Math.min(100, Math.round((st.signedCount / st.quarterTarget) * 100));
+                      const ringR = 20;
+                      const ringC = 2 * Math.PI * ringR;
+                      const ringOffset = ringC * (1 - pct / 100);
+                      const ringColor =
+                        pct >= 85 ? '#10b981' : pct >= 75 ? '#2563eb' : '#f59e0b';
+                      const pctTextColor =
+                        pct >= 85
+                          ? 'text-emerald-700'
+                          : pct >= 75
+                          ? 'text-gov-700'
+                          : 'text-amber-700';
+
+                      return (
+                        <div
+                          key={st.subjectType}
+                          className="rounded-xl bg-slate-50/80 p-3 border border-slate-200/70 flex flex-col justify-between gap-2"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold text-slate-900">{st.subjectType}</div>
+                              <div className="text-[11px] text-slate-500 mt-0.5 font-medium">
+                                {st.signedCount}/{st.quarterTarget} 项
+                              </div>
+                            </div>
+                            <div className="relative w-12 h-12 shrink-0">
+                              <svg viewBox="0 0 50 50" className="w-full h-full -rotate-90">
+                                <circle
+                                  cx="25"
+                                  cy="25"
+                                  r={ringR}
+                                  fill="none"
+                                  stroke="#e2e8f0"
+                                  strokeWidth="5"
+                                />
+                                <circle
+                                  cx="25"
+                                  cy="25"
+                                  r={ringR}
+                                  fill="none"
+                                  stroke={ringColor}
+                                  strokeWidth="5"
+                                  strokeDasharray={ringC}
+                                  strokeDashoffset={ringOffset}
+                                  strokeLinecap="round"
+                                />
+                              </svg>
+                              <div className="absolute inset-0 flex items-center justify-center">
+                                <span className={`text-[10px] font-bold ${pctTextColor}`}>
+                                  {pct}%
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex items-center justify-between pt-1.5 border-t border-slate-200/60 text-[10px] text-slate-500">
+                            <span>工{st.industrialCount} · 服{st.serviceCount}</span>
+                            <span className="text-indigo-700 font-semibold flex items-center gap-0.5">
+                              <Users className="w-2.5 h-2.5" />
+                              协{st.collaborativeCount}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 4. 全区政策兑现申报总览（底部暖色高亮收尾） */}
                 <div className="bg-gradient-to-br from-amber-500 to-orange-600 rounded-2xl p-4 text-white space-y-2.5">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold flex items-center gap-1.5">
@@ -1396,61 +1675,6 @@ export const MobileMiniProgram: React.FC<MobileMiniProgramProps> = ({
                         </span>
                       </div>
                     ))}
-                  </div>
-                </div>
-
-                <div className="bg-white rounded-2xl p-4 border border-slate-200/80 space-y-2.5">
-                  <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                    <Layers className="w-3.5 h-3.5 text-gov-600" />
-                    全周期 6 阶段分布（共 {visibleProjects.length} 项）
-                  </div>
-                  <div className="space-y-2">
-                    {stageSummary.map((item) => (
-                      <div key={item.stage} className="space-y-1">
-                        <div className="flex items-center justify-between text-[11px]">
-                          <span className="font-semibold text-slate-700">{item.stage}</span>
-                          <span className="text-slate-500">
-                            <strong className="text-slate-900">{item.count}</strong> 个 · {item.invest} 亿
-                          </span>
-                        </div>
-                        <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
-                          <div style={{ width: `${item.widthPct}%` }} className="h-full bg-gov-600 rounded-full" />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="bg-white rounded-2xl p-4 border border-slate-200/80 space-y-3">
-                  <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                    <Target className="w-3.5 h-3.5 text-gov-600" />
-                    各招商主体一季度签约进度
-                  </div>
-                  <div className="space-y-2.5">
-                    {SUBJECT_TARGETS.map((st) => {
-                      const pct = Math.min(100, Math.round((st.signedCount / st.quarterTarget) * 100));
-                      return (
-                        <div key={st.subjectType} className="rounded-xl bg-slate-50 p-2.5 border border-slate-100 space-y-1.5">
-                          <div className="flex items-center justify-between text-xs">
-                            <span className="font-bold text-slate-900">{st.subjectType}</span>
-                            <span className="font-bold text-gov-700">
-                              {st.signedCount}/{st.quarterTarget} ({pct}%)
-                            </span>
-                          </div>
-                          <div className="h-1.5 bg-slate-200/80 rounded-full overflow-hidden">
-                            <div style={{ width: `${pct}%` }} className="h-full bg-gov-600 rounded-full" />
-                          </div>
-                          <div className="flex items-center gap-2 text-[10px] text-slate-500">
-                            <span>工业 {st.industrialCount}</span>
-                            <span>服务业 {st.serviceCount}</span>
-                            <span className="text-indigo-700 font-medium flex items-center gap-0.5">
-                              <Users className="w-2.5 h-2.5" />
-                              协同 {st.collaborativeCount}
-                            </span>
-                          </div>
-                        </div>
-                      );
-                    })}
                   </div>
                 </div>
               </div>
