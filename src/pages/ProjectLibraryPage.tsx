@@ -948,14 +948,14 @@ export const ProjectLibraryPage: React.FC<{ embedded?: boolean }> = ({ embedded 
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-sm">
             <thead>
-              <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
-                <th className="py-3 px-3.5">项目名称 / 增量标亮</th>
-                <th className="py-3 px-3">产业大类 / 主体</th>
-                <th className="py-3 px-2.5">总投资 / 用地</th>
-                <th className="py-3 px-2.5">全周期阶段</th>
-                <th className="py-3 px-2.5">问题预警</th>
-                <th className="py-3 px-2.5">政策兑现</th>
-                <th className="py-3 px-3.5 text-right">操作</th>
+              <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600 whitespace-nowrap">
+                <th className="py-3 px-3">项目名称</th>
+                <th className="py-3 px-2.5">归属主体</th>
+                <th className="py-3 px-2">投资 / 用地</th>
+                <th className="py-3 px-2">阶段</th>
+                <th className="py-3 px-2">状态</th>
+                <th className="py-3 px-2">政策兑现</th>
+                <th className="py-3 px-3 text-right">操作</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -979,7 +979,7 @@ export const ProjectLibraryPage: React.FC<{ embedded?: boolean }> = ({ embedded 
                       onClick={() => setSelectedProjectId(p.id)}
                       className="hover:bg-slate-50/80 cursor-pointer transition-colors"
                     >
-                      <td className="py-3 px-3.5 max-w-[320px]">
+                      <td className="py-3 px-3 max-w-[260px]">
                         <div className="flex items-center gap-1.5">
                           <ProjectLevelBadge level={p.projectLevel} />
                           {recent.isRecent && (
@@ -1034,7 +1034,7 @@ export const ProjectLibraryPage: React.FC<{ embedded?: boolean }> = ({ embedded 
                           <span className="text-slate-400">—</span>
                         )}
                       </td>
-                      <td className="py-3 px-3.5 text-right whitespace-nowrap">
+                      <td className="py-3 px-3 text-right whitespace-nowrap">
                         <button
                           onClick={(e) => {
                             e.stopPropagation();
@@ -1042,7 +1042,7 @@ export const ProjectLibraryPage: React.FC<{ embedded?: boolean }> = ({ embedded 
                           }}
                           className="px-2.5 py-1 text-xs font-medium rounded-lg border border-slate-200 text-slate-700 hover:border-gov-500 hover:text-gov-700"
                         >
-                          进入详情页
+                          详情
                         </button>
                       </td>
                     </tr>

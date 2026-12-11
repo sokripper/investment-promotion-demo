@@ -25,6 +25,13 @@ function inlineSingleHtmlPlugin(): Plugin {
         }
       }
 
+      const offlineReadabilityCss = `
+html { font-size: 110%; }
+.text-\\[10px\\] { font-size: 11px !important; }
+.text-\\[11px\\] { font-size: 12.5px !important; }
+.text-\\[13px\\] { font-size: 14.5px !important; }
+.text-\\[14px\\] { font-size: 15.5px !important; }
+`;
       const safeJs = jsCode.replace(/<\/script>/gi, '<\\/script>');
       const html = `<!doctype html>
 <html lang="zh-CN">
@@ -32,7 +39,7 @@ function inlineSingleHtmlPlugin(): Plugin {
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>智招通 · 一体化招商项目数字化平台（离线演示版）</title>
-    <style>${cssCode}</style>
+    <style>${cssCode}${offlineReadabilityCss}</style>
   </head>
   <body class="bg-slate-50 text-slate-900 antialiased selection:bg-blue-100 selection:text-blue-900">
     <div id="root"></div>
